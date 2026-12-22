@@ -1,0 +1,14 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.rescreened.rush">
+    <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35"/>
+    <application android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"
+        android:label="Sonic Rush Rescreened" android:icon="@drawable/ds_icon"
+        android:debuggable="false" android:allowBackup="false">
+        <activity android:name=".Game" android:launchMode="singleTop" android:exported="true" android:screenOrientation="sensorLandscape"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

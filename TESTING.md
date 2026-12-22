@@ -1,0 +1,84 @@
+# Build, run and test a fork
+
+Players can follow the [quick start](README.md). Developers build the same launcher from a clean checkout. Keep a separate folder for testing with a real ROM.
+
+## Build the launcher without a ROM
+
+Use Windows 10 or 11 x64, Git, Python 3.11 or newer, Windows PowerShell, .NET Framework 4.8 and WSL with Ubuntu. For the native registry test, put a C++17-capable MinGW g++ on the Windows PATH. In Ubuntu install the shader tools once.
+
+```bash
+sudo apt update
+sudo apt install python3 g++ glslang-tools spirv-cross
+```
+
+From the repository root in PowerShell, run each command and stop on errors.
+
+```powershell
+python recomp/windows/prepare.py
+wsl -e python3 recomp/shaders.py
+python recomp/windows/pack.py
+python recomp/windows/audit.py
+python -m unittest discover -s recomp -p "test_*.py"
+python -m unittest recomp.windows.test_builder
+python recomp/check_object_registry.py
+```
+
+Preparation downloads pinned upstream code, applies the three shader patches and reads the SDK terms from Google’s repository metadata. The packer embeds Python, the shaders, their source and notices. Packaging needs no game data. Review hashes when changing any upstream revision. Only the portable ZIP in `build/recomp/portable` is a player download.
+
+## Test with a cartridge dump
+
+Extract the portable ZIP to a fresh writable folder outside this checkout. Copy a verified USA revision 0 dump there. The GUI should find it automatically. Test cancellation at the SDK agreement before testing a full build. The optional smoke test below opens Windows Forms and uses a disposable folder. Run it from the checkout and substitute your ROM path.
+
+```powershell
+powershell.exe -NoProfile -STA -File recomp/windows/check-gui.ps1 -Rom "D:\Games\Sonic Rush.nds"
+```
+
+Run the launcher from the extracted folder. To use its command line instead, pass the path to the ROM and one of `windows`, `android` or `both`. Keep the cache and signing key there.
+
+```powershell
+Start-Process -FilePath .\RushBuilder.exe -ArgumentList '"input.nds" both' -Wait -PassThru
+```
+
+Expect exit code 0, a PC ZIP and an ARM64 APK. Use the [player instructions](README.md#start-playing). Keep saves backed up. Test an Android update with the same key. A different application ID installs separately.
+
+## Regression checklist
+
+- Reject a renamed non-ROM and a wrong revision. Check the signed APK contains exactly one verified assets/game.nds. Install it on a device without a ROM and confirm the first launch skips the file picker. Rebuild with KEEP FOR UPDATES.jks and verify a save-preserving update. The Windows game ZIP must contain game.nds. Neither game output belongs in a release.
+- Start on a fresh save and a returning save. Test title, character selection, map dialogue, both edges of portrait entry, the X prompt, stage selection and return to the map.
+- Compare 4:3, 16:10 and 16:9. At minimum and maximum zoom reverse near springs, collectibles and moving platforms. Look for gaps, duplicate sprites and destroyed objects returning. Compare positions, ring counts and event ticks to the previous build.
+- Pause and resume on a moving platform. Die in a boss encounter and check that the counter stays hidden during the retry fade. Verify checkpoint restart, app switching and save reload.
+- Test Windows window modes and graphics backends. On Android test a real ARM64 device. Measure frame times and audio starvation in a separate run without screenshot capture.
+
+The public snapshot includes the ROM-free object registry fixture. To reproduce the catalogue counts, run the following from the project root after a successful build. Substitute the path to your own ROM.
+
+```powershell
+python recomp/stage_inventory.py --rom "D:\Games\Sonic Rush.nds"
+```
+
+The synthetic reader and discovery tests run without a cartridge. For a local integration check, generate both CPU configurations twice in different directories and compare their SHA-256 hashes to the pins in `recomp/generate.py`. Compare the generated assets against these USA revision 0 SHA-256 digests.
+
+| File | SHA-256 |
+| --- | --- |
+| viewport-art.bin | 4ac227fb0575157c0d76d65a7a88cfbcee22fcd9f82af0d07d75805623c3a650 |
+| lcd-font.bin | 50875aa0e56dec49f1d2702ea9da6ff7ad2608fdd769e5282fee5a5356d3cd7c |
+| desktop-bars.bin | 528a9ed3d18d2cc6801f4e21f183ef643b6cb868f4bec523c24bb480d02bfe3c |
+
+Expect 13,953 placement records, 972 combinations of act, list and type, and 328 list/type IDs. These counts include logic and triggers. They measure inventory, not visual accuracy.
+
+The margin diagnostic requires a retained local build tree with the patched renderer and generated headers. The portable launcher cleans its temporary tree on exit. In a development copy, run this after port.py and before packaging.
+
+```powershell
+python recomp/check_margins.py
+```
+
+## v0.9.0 visual checks
+
+Check Night Carnival Act 1 at maximum zoom-out as the swing carries the direction prompt across a screen boundary. The bubble should keep its outline and disappear on release. In Water Palace Act 1 trigger a hanging mine, wait for the explosion and reverse briefly. Check that the resting mine stays hidden. Leave the area completely for at least 45 gameplay ticks and return. Check the leading edge for a continuous handoff, then grab the new mine. Repeat at 4:3 and 16:9.
+
+## Release review
+
+Review `git status --short`, `git ls-files` and the commit author before pushing. Check all source changes and any new dependencies. Run the audit again from a clean checkout. Make the matching, complete source available at the release tag and attach only `Sonic-Rush-Rescreened-Windows.zip`. Check that the download link on the repository home page opens that release. Never upload the local build directory.
+
+## Optional host transport
+
+For development, configure an existing generated runner build directory with CMake using -DRESCREENED_HOST_NETWORK=ON and rebuild the nds_runner target. Use OFF to restore the default. Use the same source, toolchain and ABI as the first configuration. CMake caches this choice. Inspect ninja -C BUILD_DIR -t commands nds_runner for wifi_offline.cpp in the default build and for wifi_net.cpp, Net_Slirp.cpp and libslirp in the opt-in build. Run python -m unittest recomp.test_host_network when changing either path. Recheck both targets after a dependency update.

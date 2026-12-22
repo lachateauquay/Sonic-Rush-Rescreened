@@ -1,0 +1,76 @@
+"""Package the Windows launcher from an explicit source allowlist. Run at repo root."""
+from pathlib import Path
+import json
+import os
+import subprocess
+import xml.etree.ElementTree as ET
+from zipfile import ZipFile, ZIP_DEFLATED
+
+from builder import digest, download
+
+OUT = Path("build/recomp/portable")
+SOURCE = """
+LICENSE NOTICE.md README.md TESTING.md ARCHITECTURE.md .gitattributes .gitignore
+licenses/rush05-NOTICE.md licenses/ndsrecomp-MIT.txt licenses/recomp-ui-MIT.txt
+recomp/windows/prepare.py recomp/windows/audit.py recomp/windows/test_builder.py
+recomp/stage_inventory.py recomp/event_rendering.csv recomp/check_object_registry.py
+recomp/check_margins.py recomp/test_cartridge.py recomp/test_animation.py recomp/test_arm_config.py
+recomp/desktop/build.py recomp/desktop/gpu_sdk.py recomp/desktop/windows.cpp
+recomp/desktop/display.hlsl recomp/desktop/display.hpp recomp/desktop/layout.hpp
+recomp/desktop/modern.hpp recomp/desktop/options.hpp recomp/desktop/shaders.cpp
+recomp/desktop/sound.hpp recomp/desktop/controller.hpp
+recomp/AndroidManifest.xml recomp/android.map recomp/compute.cpp recomp/bridge.cpp
+recomp/package.ps1 recomp/configure.ps1
+recomp/windows/builder.py recomp/windows/downloads.json recomp/windows/Launcher.cs
+recomp/windows/pack.py recomp/windows/check-gui.ps1 recomp/shaders.py
+""".split()
+for suffix, stems in {
+    "py": "generate port host_network test_host_network effects compute bank_hooks viewport_art banner_icon cartridge animation arm_config",
+    "java": "ControllerState Display DisplayOptions Effects FramePacing Game RomImport VideoLayout",
+    "hpp": "android_gl audio framing margins object_registry pause runner_view scenario scenery single_screen sprite_pass story_audit stretch viewport",
+    "inc": "cells effects map_landscape margins world",
+}.items():
+    SOURCE.extend("recomp/" + stem + "." + suffix for stem in stems.split())
+
+
+def pack():
+    OUT.mkdir(parents=True, exist_ok=True)
+    lock = json.loads(Path("recomp/windows/downloads.json").read_text())
+    python = download(OUT, "python", *lock["python"])
+    sdk = ET.parse("build/recomp/repository.xml")
+    terms = sdk.find("license[@id='android-sdk-license']").text
+    source = OUT / "RushBuilder-source.zip"
+    with ZipFile(source, "w", ZIP_DEFLATED) as archive:
+        for path in SOURCE:
+            archive.write(path)
+        # The shader generator operates on patched renderer source before port.py.
+        vendor = "build/recomp/host/nds/runner/vendor/melonds/"
+        archive.write(vendor + "GPU3D_Compute.cpp")
+        archive.write(vendor + "GPU3D_Compute_shaders.h")
+    payload = OUT / "payload.zip"
+    with ZipFile(payload, "w", ZIP_DEFLATED) as archive, ZipFile(source) as src, ZipFile(python) as py:
+        for name in src.namelist():
+            archive.writestr(("source/" if name.startswith("build/") else "") + name, src.read(name))
+        if not any(name.lower() == "license.txt" for name in py.namelist()):
+            raise ValueError("Missing Python redistribution notice")
+        for name in py.namelist():
+            if not name.endswith("._pth"):
+                archive.writestr("python/" + name, py.read(name))
+        archive.writestr("python/python313._pth", "python313.zip\n.\n../recomp\n")
+        archive.writestr("android-sdk-license.txt", terms)
+        archive.write("build/recomp/shaders/android_shaders.inc")
+    exe = OUT / "RushBuilder.exe"
+    compiler = Path(os.environ["SystemRoot"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+    subprocess.run([compiler, "/nologo", "/platform:x64", "/optimize+", "/target:winexe",
+                    "/r:System.IO.Compression.dll", "/r:System.IO.Compression.FileSystem.dll",
+                    "/r:System.Windows.Forms.dll", "/r:System.Drawing.dll", "/resource:" + str(payload) + ",payload",
+                    "/out:" + str(exe), str(Path("recomp/windows/Launcher.cs"))], check=True)
+    portable = OUT / "Sonic-Rush-Rescreened-Windows.zip"
+    with ZipFile(portable, "w", ZIP_DEFLATED) as archive:
+        archive.write(exe, "Sonic Rush Rescreened/RushBuilder.exe")
+        archive.writestr("Sonic Rush Rescreened/PUT YOUR NDS ROM HERE.txt", b"")
+    (OUT / "SHA256SUMS.txt").write_text("".join(digest(p) + "  " + p.name + "\n" for p in [portable, source]))
+
+
+if __name__ == "__main__":
+    pack()

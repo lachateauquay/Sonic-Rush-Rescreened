@@ -1,0 +1,1 @@
+{ global: Java_org_rescreened_rush_Game_boot; local: *; };

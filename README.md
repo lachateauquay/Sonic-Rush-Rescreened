@@ -1,3 +1,5 @@
+![Sonic Rush Rescreened banner](assets/sonic-rush-rescreened-banner.svg)
+
 # Sonic Rush Rescreened v0.9.0 — Windows PC and Android Public Beta
 
 **[Download the Windows builder from Releases](../../releases/latest)** · [Developer guide](TESTING.md) · [How it works](ARCHITECTURE.md)

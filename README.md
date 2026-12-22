@@ -1,8 +1,8 @@
-# Sonic Rush Rescreened v0.9.0 — Public Beta
+# Sonic Rush Rescreened v0.9.0 — Windows PC and Android Public Beta
 
 **[Download the Windows builder from Releases](../../releases/latest)** · [Developer guide](TESTING.md) · [How it works](ARCHITECTURE.md)
 
-1. On Windows 10 or 11 x64, download **Sonic-Rush-Rescreened-Windows.zip** under **Assets**. Choose the builder ZIP, skip GitHub’s source archives.
+1. On a PC running Windows 10 or 11 x64, download **Sonic-Rush-Rescreened-Windows.zip** under **Assets**. Choose the builder ZIP, skip GitHub’s source archives.
 2. Right-click the ZIP and choose **Extract All**. Open the **Sonic Rush Rescreened** folder.
 3. Put your own uncompressed **Sonic Rush (USA) revision 0** `.nds` file beside **RushBuilder.exe**. It should be 64 MiB with CRC32 `3D630830`.
 4. Open **RushBuilder.exe**. It selects the matching ROM automatically. Choose **Windows**, **Android** or **Both** under **Build for**, then click the build button.
@@ -13,7 +13,7 @@ Allow 15 GiB of free space. The first build downloads about 400 MiB for Windows,
 
 ## Start playing
 
-- **Windows x64** — Extract the new `Sonic-Rush-Rescreened-PC.zip` into its own folder. Run `SonicRushRescreened.exe` and keep the other files with it.
+- **Windows PC (x64)** — Extract the new `Sonic-Rush-Rescreened-PC.zip` into its own folder. Run `SonicRushRescreened.exe` and keep the other files with it.
 - **Android 10 or later, ARM64** — Copy just `Rush-ARM64.apk` to your device and install it. The game prepares its data automatically on first launch.
 
 **Keep `KEEP FOR UPDATES.jks` safe.** Back it up privately and put it beside `RushBuilder.exe` whenever you build an Android update. Without the same signing key, Android will reject an in-place update. Uninstalling can erase your save.

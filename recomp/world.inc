@@ -753,7 +753,7 @@ struct WorldFrame {
           if(colorFile() && writerOffset()) inspectWriter(job);
           previousCells.clear();
           if(!resolved.empty() || (viewportStage/2==1 && colorFile())) {
-              for(const auto& s:pending_cells) if(s.decoration)
+              for(const auto& s:pending_cells) if(s.decoration || s.enemyEntry)
                   previousCells.push_back(s);
           }
           if(stableDecorations) anchorEnemyRoom(job);
@@ -1276,9 +1276,18 @@ struct WorldFrame {
                        mine && cell_read<uint32_t>(mine+0x68)==0x0231c444)) continue;
                 }
                 const auto actor=(type<=18 || type==142 || type==170) && claimed?placement_task(type,address):0;
+                bool handoff=false;
                 if(actor) {
-                    anchor.observe(cell_read<int32_t>(actor+16)>>8,cell_read<int32_t>(actor+20)>>8);
-                    if(type<=18) {
+                    const int ax=cell_read<int32_t>(actor+16)>>8,ay=cell_read<int32_t>(actor+20)>>8;
+                    if(type>18) anchor.observe(ax,ay);
+                    else {
+                        const auto player=cell_read<uint32_t>(0x0236ac60);
+                        const bool valid=player>=0x02000000 && player<=0x023fffe0;
+                        handoff=anchor.follow(actor,stageClock,ax,ay,
+                            valid?cell_read<int32_t>(player+16)>>8:ax,
+                            valid?cell_read<int32_t>(player+20)>>8:ay,
+                            !(cell_read<uint16_t>(actor+0x5c)&0x20) &&
+                            !(cell_read<uint32_t>(actor+0x1f4)&0x10));
                         const bool startsLeft=!(cell_read<uint16_t>(address+4)&0x10);
                         anchor.turned=bool(cell_read<uint16_t>(actor+0x5c)&1)!=startsLeft;
                         anchor.seed=cell_read<uint16_t>(actor+0xa2)>>4;
@@ -1303,7 +1312,11 @@ struct WorldFrame {
                 const bool retiring=actor && type<=18 && objects::retiringEnemy(
                     cell_read<uint32_t>(actor+0x54),cell_read<uint16_t>(actor+0x5c),
                     cell_read<uint32_t>(actor+0x1f4));
-                const bool preview=visible && (retiring || objectRegistry.previewUntilClaim(i,claimed));
+                const bool preview=visible && (handoff || retiring || objectRegistry.previewUntilClaim(i,claimed));
+                if(preview && type<=18) {
+                    for(auto* batch:{&pending_cells,&previousCells})
+                        for(auto& cell:*batch) if(cell.enemyEntry==address) cell.decoration=address;
+                }
                 if(preview) {
                     resolved[i]={objects::Source::Map,address,px,py,pose,-1};
                     spritePass.commands.push_back({i,waterRow});

@@ -229,8 +229,37 @@ struct Approach {
         x=liveX;
         y=liveY;
     }
+    // The loader can retire and replace a patrol on successive ticks
+    // without ever publishing an unclaimed map byte. Follow its new motion
+    // while removing the spawn displacement over ten game ticks.
+    unsigned task=0, handoff=0;
+    int shiftX=0, shiftY=0;
+    bool follow(unsigned next, unsigned tick, int liveX, int liveY,
+                int playerX, int playerY, bool drawable) {
+        const auto nearPlayer=[&](int ax,int ay) {
+            return ax-playerX>=-128 && ax-playerX<=128 &&
+                   ay-playerY>=-96 && ay-playerY<=96;
+        };
+        if(!drawable || nearPlayer(liveX,liveY) || nearPlayer(x,y)) {
+            shiftX=shiftY=0;
+        } else if(tracked && task && next!=task) {
+            shiftX=x-liveX;
+            shiftY=y-liveY;
+            handoff=tick;
+        }
+        task=next;
+        const unsigned elapsed=tick-handoff;
+        if(elapsed>=10) shiftX=shiftY=0;
+        const int remaining=elapsed<10?10-int(elapsed):0;
+        observe(liveX+shiftX*remaining/10,liveY+shiftY*remaining/10);
+        return shiftX || shiftY;
+    }
     void leave(bool frozen) {
-        if(!frozen) tracked=false;
+        if(!frozen) {
+            tracked=false;
+            task=0;
+            shiftX=shiftY=0;
+        }
     }
 };
 

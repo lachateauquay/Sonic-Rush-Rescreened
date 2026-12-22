@@ -12,6 +12,7 @@ struct StageCell {
     bool livePart=false;
     uint8_t order=0;
     unsigned submission=0;
+    uint32_t enemyEntry=0;
     uint32_t cannon=0;
     uint32_t crane=0;
     int promptDistance=-1;
@@ -453,6 +454,20 @@ static void collect_cell(unsigned pc,const uint32_t* r) {
         swingPrompt=state==0x0232f53c &&
                     u32(work+0x88)==u32(0x0236ac60);
     }
+    // Keep exact OBJ ownership for patrols, including fully native cells.
+    // Only a short visual handoff can claim them from the native pass.
+    uint32_t enemyEntry=0;
+    if(trackPlacements && !decoration.entry) {
+        const auto task=u32(0x022b4574);
+        if(task>=0x02000000 && task<=0x023fffe0 && u32(task+12)==0x022fb9c8) {
+            const auto work=u32(task+16);
+            if(work>=0x02000000 && work<=0x023ffe08 && (anim==work+0x94 || anim==work+0xdc)) {
+                const auto entry=u32(work+0x1e0);
+                if(entry>=0x02000000 && entry<=0x023ffff4 && u16(entry+2)<=18)
+                    enemyEntry=entry;
+            }
+        }
+    }
     unsigned decorationFrameCells=0;
     auto emit=[&](int x,int y,unsigned a,unsigned b,unsigned c,unsigned matrix=0) {
         static constexpr int widths[]={8,16,32,64,16,32,32,64,8,8,16,32};
@@ -461,9 +476,10 @@ static void collect_cell(unsigned pc,const uint32_t* r) {
         if(shape>=12 || (!priority && (c>>12)==1 && !swingPrompt)) return;
         int scale=(a&768)==768?2:1,w=widths[shape]*scale,h=heights[shape]*scale;
         if(handProxy && (y>=192 || y+h<=0)) return;
-        if(!swingPrompt && !cannon && !decoration.entry && x>=0 && x+w<=256 && y>=0 && y+h<=192) return;
+        if(!swingPrompt && !cannon && !decoration.entry && !enemyEntry && x>=0 && x+w<=256 && y>=0 && y+h<=192) return;
         if(x < -1024 || x>1024 || y < -768 || y>768) return;
         StageCell cell{x,y,w,h,int(engine),decoration.entry,x+decoration.x,y+decoration.y,decorationFrameCells,decoration.boxIcon,decoration.drawOffsetY};
+        cell.enemyEntry=enemyEntry;
         cell.cannon=cannon;
         cell.crane=crane;
         if(swingPrompt) cell.promptDistance=std::abs(int16_t(u32(sp+20))-96);

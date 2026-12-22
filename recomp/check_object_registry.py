@@ -119,6 +119,28 @@ int main() {
     assert(sheet.sample(57,24,9)==9);
     assert(sheet.sample(58,24,24)==10);
     {
+        // USA replacement on the retirement tick. The actor changes, but
+        // presentation must not snap to its map origin or advance on pause.
+        for(auto delta:{-59,33,54,58,59}) {
+            Approach reset;
+            assert(!reset.follow(1,4387,9874,1794,10171,1778,true));
+            for(int i=0;i<=10;++i) {
+                const int x=9874+delta-i;
+                const int old=reset.x;
+                const bool active=reset.follow(2,4388+i,x,1792,10171,1778,true);
+                assert(active==(i<10));
+                assert(reset.x-old<=7 && old-reset.x<=7);
+                const int paused=reset.x;
+                reset.follow(2,4388+i,x,1792,10171,1778,true);
+                assert(reset.x==paused);
+            }
+            assert(reset.x==9874+delta-10);
+            assert(!reset.follow(3,4399,10080,1792,10171,1778,true));
+            assert(reset.x==10080);
+            reset.leave(false);
+            assert(!reset.follow(4,4400,9874,1792,10171,1778,true));
+            assert(!reset.follow(5,4401,9928,1792,10171,1778,false));
+        }
         Approach patrol;
         assert(!patrol.tracked);
         patrol.observe(14,28);

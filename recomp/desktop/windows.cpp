@@ -244,6 +244,7 @@ int android_frontend() {
     nds_gpu2d_set_threaded(false,3);
     bool ordered=false;
     auto view=std::make_unique<SingleScreen>();
+    std::vector<uint32_t> pauseFrame;
     if(!getenv("NDS_3D_RENDERER")) nds_gpu3d_set_renderer_preference(NdsGpu3dRendererPolicy::Soft);
     if(!nds_compute_host_start()) return 5;
     struct ComputeScope { ~ComputeScope() { nds_compute_host_stop(); } } compute;
@@ -414,6 +415,11 @@ int android_frontend() {
         auto pixels=menu?view->wideMenu():expanded?world:composite?composite:nds_gpu2d_framebuffer(lcd==1);
         int width=menu?view->wideMenuWidth():expanded?size.width:256;
         int height=menu?view->menuHeight():expanded?size.height:192;
+        if(expanded && paused && options.ready) {
+            pauseFrame.assign(world,world+width*height);
+            SingleScreen::pauseHints(pauseFrame.data(),width,height,0,framing,lcdMode,options.font);
+            pixels=pauseFrame.data();
+        }
         if(!menu && !expanded) {
             view->extendLoading(pixels,cardWidth);
             if(view->wideMenuWidth()) {

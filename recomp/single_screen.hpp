@@ -479,6 +479,12 @@ public:
         auto* out=mapCanvas.data();
         int width=mapWidth?mapWidth:W;
         if(!mapWidth) std::copy_n(frame?frame:nds_gpu2d_framebuffer(lcd==1),W*H,out);
+        pauseHints(out,width,H,rows,camera,filter,font);
+        return mapWidth?frame:out;
+    }
+    // Regular stages already draw R3 in the world pass. Bosses need all three.
+    static void pauseHints(uint32_t* out,int width,int height,int bossRows,int camera,int filter,
+                           const unsigned char* font) {
         auto tag=[&](int y,const char* text,int shortcut) {
             static constexpr char letters[]="ABCDEFGHIJKLMNOPRSTUVWXYZ0123456789";
             auto advance=[](char c) {
@@ -504,10 +510,9 @@ public:
         static constexpr const char* cameras[]={"L3 ADAPT","L3 DS","L3 CENTER"};
         static constexpr const char* filters[]={"L2 R2 LCD OFF","L2 R2 LCD ADAPT","L2 R2 LCD 2 PX",
             "L2 R2 LCD 3 PX","L2 R2 LCD 4 PX","L2 R2 LCD 5 PX","L2 R2 LCD 6 PX"};
-        tag(H/2+19,zoom[std::clamp((rows-192)/48,0,4)],18);
-        tag(H/2+36,cameras[std::clamp(camera,0,2)],18);
-        tag(H/2+53,filters[std::clamp(filter,0,6)],36);
-        return mapWidth?frame:out;
+        if(bossRows) tag(height/2+19,zoom[std::clamp((bossRows-192)/48,0,4)],18);
+        tag(height/2+36,cameras[std::clamp(camera,0,2)],18);
+        tag(height/2+53,filters[std::clamp(filter,0,6)],36);
     }
     int wideMenuWidth() const { return mapWidth; }
     const uint32_t* wideMenu() const { return mapCanvas.data(); }

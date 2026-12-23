@@ -5,7 +5,7 @@
 **[Download v0.9.2 beta](../../releases/tag/v0.9.2-beta)** · [Developer guide](TESTING.md) · [How it works](ARCHITECTURE.md)
 
 1. Download the file for your device under **Assets**.
-   - **Windows 10 or 11 PC (x64)** — Put `SonicRushRescreened.exe` in a writable folder and open it.
+   - **Windows 10 or 11 PC (x64)** — Download `SonicRushRescreened-Windows-x64.zip` and choose **Extract All**. Open the **Sonic Rush Rescreened** folder and run `SonicRushRescreened.exe` inside it.
    - **Android 10 or later (ARM64)** — Install `SonicRushRescreened-arm64-v8a.apk` and open **Sonic Rush Rescreened**.
    - **Android 10 or later (32-bit ARM, experimental)** — Install `SonicRushRescreened-armeabi-v7a.apk`. Your device needs OpenGL ES 3.0.
 2. Choose your own **Sonic Rush (USA) revision 0** ROM. It must be an uncompressed `.nds` file, 64 MiB, with CRC32 `3D630830`. On Android, tap **Choose file** to open the system file picker.

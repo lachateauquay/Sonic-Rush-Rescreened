@@ -28,6 +28,8 @@ ANDROID_PY = {
 MODULES = set("_struct _sha1 _sha2 _sha3 _md5 _blake2 math _random _bisect binascii zlib".split())
 ANDROID_TARGETS = {"arm64-v8a": "aarch64", "armeabi-v7a": "armv7a", "x86_64": "x86_64"}
 NOTICES = [Path("LICENSE"), Path("NOTICE.md"), *sorted(Path("licenses").glob("*.*"))]
+WINDOWS_ZIP = OUT / "SonicRushRescreened-Windows-x64.zip"
+WINDOWS_ZIP_ENTRY = "Sonic Rush Rescreened/SonicRushRescreened.exe"
 
 
 def scripts(archive, prefix="", windows=False):
@@ -43,6 +45,11 @@ def run(*args):
     if str(args[0]).lower().endswith(".bat"):
         args = ("cmd.exe", "/d", "/c", *args)
     subprocess.run([os.fspath(arg) for arg in args], check=True)
+
+
+def windows_zip(binary):
+    with ZipFile(WINDOWS_ZIP, "w") as archive:
+        archive.write(binary, WINDOWS_ZIP_ENTRY)
 
 
 def windows(play):
@@ -66,11 +73,13 @@ def windows(play):
     csc = Path(os.environ["SystemRoot"])/"Microsoft.NET/Framework64/v4.0.30319/csc.exe"
     icon = OUT/"rescreened.ico"
     write_icon(icon)
+    binary = OUT/"SonicRushRescreened.exe"
     run(csc,"/nologo","/platform:x64","/optimize+","/target:winexe",
         "/r:System.IO.Compression.dll","/r:System.IO.Compression.FileSystem.dll","/r:System.Windows.Forms.dll",
         f"/win32icon:{icon}",
         f"/resource:{payload},payload", f"/resource:{fingerprint},runtime-id",
-        f"/out:{OUT/'SonicRushRescreened.exe'}",Path("recomp/windows/RomPicker.cs").resolve())
+        f"/out:{binary}",Path("recomp/windows/RomPicker.cs").resolve())
+    windows_zip(binary)
 
 
 def android_python(stage, abi, armv7_python):

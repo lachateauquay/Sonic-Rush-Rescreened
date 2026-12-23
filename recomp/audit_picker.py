@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 from zipfile import ZipFile
 
-from package_picker import BUILD, MODULES, NOTICES, OUT, SCRIPTS
+from package_picker import BUILD, MODULES, NOTICES, OUT, SCRIPTS, WINDOWS_ZIP, WINDOWS_ZIP_ENTRY
 from windows.builder import download
 
 
@@ -32,8 +32,12 @@ def check_scripts(archive, prefix="", windows=False):
 
 def windows():
     binary = OUT / "SonicRushRescreened.exe"
+    executable = binary.read_bytes()
+    with ZipFile(WINDOWS_ZIP) as release:
+        require(members(release) == {WINDOWS_ZIP_ENTRY}, "Unexpected Windows release archive contents")
+        require(release.read(WINDOWS_ZIP_ENTRY) == executable, "Wrong Windows release executable")
     payload = (OUT / "windows-runtime.zip").read_bytes()
-    require(binary.read_bytes().count(payload) == 1, "Wrong embedded Windows payload")
+    require(executable.count(payload) == 1, "Wrong embedded Windows payload")
     lock = json.loads(Path("recomp/windows/downloads.json").read_text())
     python = download(BUILD / "portable", "python", *lock["python"])
     with ZipFile(BytesIO(payload)) as archive, ZipFile(python) as runtime:
@@ -49,7 +53,7 @@ def windows():
                     f"Unexpected Python runtime contents: {name}")
         require(archive.read("scripts/desktop/__init__.py") == b"", "Unexpected package marker")
         check_scripts(archive, "scripts/", windows=True)
-    return binary
+    return WINDOWS_ZIP
 
 
 def android(abi):

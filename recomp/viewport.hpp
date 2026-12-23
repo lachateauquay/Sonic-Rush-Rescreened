@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <cstdint>
 #include <initializer_list>
 #include <cmath>
@@ -46,6 +47,11 @@ struct WorldViewport {
     // HUD and world share a texel grid. Translate entire sprites by anchor,
     // leaving all scaling and display filtering to the final presentation.
     int hudIndex(int kind,int x,int y) const {
+        // The attract prompts are authored around (128,96) on separate LCDs.
+        if(kind==9 || kind==10) {
+            x+=width/2-128;
+            y=std::clamp(y-96+(kind==9?height/4:height-height/4),0,height-1);
+        }
         if(kind==4) x+=width-256;
         if(kind==3 || kind==7 || kind==8) x+=(width-256)/2;
         if(kind==6 || kind==8) y+=height-192;

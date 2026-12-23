@@ -114,6 +114,7 @@ int android_frontend() {
     const bool pacedReplay=env->GetBooleanField(game,env->GetFieldID(cls,"pacedReplay","Z"));
     auto layout = env->GetFieldID(cls,"mode","I");
     auto input = env->GetMethodID(cls,"input","()I");
+    auto optionSound = env->GetMethodID(cls,"takeOptionSound","()I");
     auto awaitResume = env->GetMethodID(cls,"awaitResume","()V");
     auto present = env->GetMethodID(cls,"present","([II[SII)I");
     constexpr int pixels = 256*192;
@@ -266,6 +267,10 @@ int android_frontend() {
             native=audioRate && stream.open(audioRate,i!=0);
             init=false;
         }
+        if(view.current()==SonicScene::Options) {
+            int cue=env->CallIntMethod(game,optionSound);
+            if(cue>=0) pendingOptionSound=cue;
+        } else pendingOptionSound=-1;
         int config = (keys >> 29) & 3;
         if (config != previous) {
             orderedLines=false;
@@ -423,7 +428,7 @@ int android_frontend() {
         if(scenario.id && scenario.kind()==2 && !scenario.exercise &&
            view.current()==SonicScene::BossBattle && word(0x022c4580)<45) {
             fprintf(stderr,"boss-panel %u %u %d %d %x %x %d\n",i,word(0x022c4580),
-                    sonic_boss_panel(nds_gpu2d_framebuffer(active==0)),view.bossOverlayShown(),
+                    rush_boss_panel(nds_gpu2d_framebuffer(active==0)),view.bossOverlayShown(),
                     nds_gpu2d_read(0x0400006c,2),nds_gpu2d_read(0x0400106c,2),wideMap);
         }
         if(titleFrames && (entryTest ? i>=1480 : selectionTest ? i>=1290 : (i<=590 || i>=900))) {

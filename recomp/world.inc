@@ -64,6 +64,7 @@ static uint32_t markerStart=0;
 static int activatedMarker=-1;
 static uint32_t decorationFrame=0,decorationClock=0;
 static bool frozenSubmission=false;
+static unsigned pauseScanouts=0;
 static SpriteOrigin pausedOrigin[2];
 static int viewportStage=-1;
 static uint32_t readyClock=0;
@@ -164,7 +165,7 @@ struct WorldFrame {
     int width=0,height=0,main=0;
     int worldLeft=0,worldTop=0;
     uint16_t worldExtent[2]{};
-    bool pauseHud=false;
+    bool pauseHud=false, pauseSprites=false;
     unsigned stageClock=0;
     uint8_t openingAlpha=0, flightWhite=0, fadeBlack=0;
     struct HudPixel { int at; uint32_t color; };
@@ -359,7 +360,41 @@ struct WorldFrame {
             bus_debug_copy(9,address,reinterpret_cast<uint8_t*>(&value),sizeof(T));
     }
 
+    // The arena normally crops the status LCD down to the boss gauge.
+    // Keep only the submitted label cells, with their own engine's tiles.
+    struct DemoLabel {
+        uint8_t cells[128*8];
+        int engine=0,count=0;
+    } labels[2];
+    bool bossDemo=false;
+    void prepareBossDemo(const LineJob& job) {
+        bossDemo=false;
+        if(cell_read<uint32_t>(0x022c4570)!=3 || cell_read<uint8_t>(0x022c457d)!=2) return;
+        std::memset(nativeSkip,0,sizeof(nativeSkip));
+        anchorDemo(job);
+        for(auto& label:labels) label.count=0;
+        for(int e=0;e<2;++e) for(int n=0;n<128;++n) {
+            auto& tag=nativeSkip[e][n];
+            if(tag!=6 && tag!=7) continue;
+            auto& label=labels[tag-6];
+            if(label.count && label.engine!=e) continue;
+            label.engine=e;
+            std::memcpy(label.cells+8*label.count++,job.oam[e]+8*n,8);
+            tag=8; // suppress the copy inside the original gauge crop
+            bossDemo=true;
+        }
+    }
+    bool demoRow(const LineJob& job,Pixel* row) const {
+        const auto& label=labels[job.y>=96];
+        const int e=label.engine;
+        const int y=job.y+(job.y<96?48:-48);
+        if(!label.count || !job.palette[e] || !job.vram[e]) return false;
+        render_obj_line(job.unit[e],e,y,row,256,label.cells,job.palette[e],*job.vram[e],
+                        nullptr,false,-1,0,256,label.count);
+        return true;
+    }
     void begin(const LineJob& job,int requested) {
+        prepareBossDemo(job);
         margins::active=false;
         margins::Timer timer{margins::scene};
         width=0;
@@ -382,6 +417,7 @@ struct WorldFrame {
         const auto viewport=WorldViewport::decode(requested);
         if(!viewport.width) {
             frozenSubmission=false;
+            pauseScanouts=0;
             previousCells.clear();
             heldGripEntry=heldRopeEntry=0;
             objectRegistry.reset();
@@ -428,6 +464,7 @@ struct WorldFrame {
             markerStart=clock;
             lastCheckpoint=checkpoint;
         }
+        if(stage!=viewportStage || clock<decorationClock) pauseScanouts=0;
         const bool resumeSubmission=frozenSubmission && clock==decorationClock && stage==viewportStage;
         decorationClock=clock;
         stageClock=clock;
@@ -477,6 +514,12 @@ struct WorldFrame {
         viewportStage=stage;
         ++decorationFrame;
         pauseHud=stage_pause_active();
+        // PauseMenu_Main draws once more before destroying its task. Its
+        // OAM can survive two scanouts. Only keep the sprite anchor, never
+        // the pause shortcuts, camera freeze or any previously drawn pixels.
+        if(pauseHud) pauseScanouts=2;
+        pauseSprites=pauseHud || pauseScanouts!=0;
+        if(!pauseHud && pauseScanouts) --pauseScanouts;
         // Resume can move the guest camera before the paused OAM is
         // replaced. Keep the original world origin until the tick changes.
         // Reapply the current framing so paused zoom still works.
@@ -756,7 +799,10 @@ struct WorldFrame {
               for(const auto& s:pending_cells) if(s.decoration || s.enemyEntry)
                   previousCells.push_back(s);
           }
-          if(stableDecorations) anchorEnemyRoom(job);
+          if(stableDecorations) {
+              anchorEnemyRoom(job);
+              anchorDemo(job);
+          }
           // ItemBox_CreatePart_ov000_0230d5d4 creates a screen-space
           // reward at (128,184). Match the task and its actual OAM tile,
           // leaving the in-world box icon on its original projection.
@@ -812,6 +858,52 @@ struct WorldFrame {
         }
     }
 
+    // DemoPlay_Main alternates the engines used by its two DS animators.
+    // Match their actual OBJ allocations on either LCD, only while submitted.
+    void anchorDemo(const LineJob& job) {
+        if(cell_read<uint32_t>(0x022c4570)!=3) return;
+        for(unsigned i=0;i<256;++i) {
+            const auto task=0x022b49a8u+i*28;
+            if(cell_read<uint32_t>(task+8)!=0x02048898 ||
+               cell_read<uint32_t>(task+12)!=0x02048ad4 ||
+               (cell_read<uint32_t>(task+20)&1)) continue;
+            const auto work=cell_read<uint32_t>(task+16);
+            if(work<0x02000000 || work>0x023ffefc) continue;
+            for(int e=0;e<2;e++) {
+                if(!job.oam[e]) continue;
+                const auto base=cell_read<uint32_t>(0x02072c70+4*e);
+                const unsigned shift=5+((job.unit[e].dispcnt>>20)&3);
+                for(int label=0;label<2;++label) {
+                    const auto anim=work+12+label*0x7c;
+                    const auto start=cell_read<uint32_t>(anim+0x5c+4*e)-base;
+                    if(start>=0x40000) continue;
+                    const auto palette=cell_read<uint16_t>(anim+0x74+2*e);
+                    for(int n=0;n<128;n++) {
+                        const auto obj=job.oam[e]+8*n;
+                        const auto c=view16(obj,4);
+                        if((c&0xc00) || (c>>12)!=palette || (view16(obj,0)&0x300)) continue;
+                        if(((c&1023u)<<shift)-start<(label?0xc00u:0x600u))
+                            nativeSkip[e][n]=6+label;
+                    }
+                }
+            }
+            return;
+        }
+    }
+
+    // StageTitleCard_InitSprites allocates animation 0x18 dynamically.
+    // Only the exact main-LCD Go! cell should follow the HUD.
+    bool titleGo(const LineJob& job,unsigned a,unsigned b,unsigned c) {
+        if(a!=0x4026 || b!=0xc060 || (c&0xc00)) return false;
+        const auto card=cell_read<uint32_t>(0x022c4d98);
+        if(card<0x02000000 || card>0x023ff730) return false;
+        const auto anim=card+0x424;
+        const auto base=cell_read<uint32_t>(0x02072c70);
+        const unsigned shift=5+((job.unit[0].dispcnt>>20)&3);
+        return base && cell_read<uint16_t>(anim+0x44)==(c>>12) &&
+               cell_read<uint32_t>(anim+0x34)-base==((c&1023u)<<shift);
+    }
+
     // On the USA Go! transition the HUD temporarily uses OBJ priority 2.
     // Extract those sprites before the white polygon blends over them, then
     // apply the same fade at their final HUD anchors, once per presentation.
@@ -824,11 +916,8 @@ struct WorldFrame {
             if(!job.oam[engine]) continue;
             for(int i=0;i<128;++i) {
                 const auto* obj=job.oam[engine]+i*8;
-                // USA title card draws Go! as one 64x32 OBJ at (96,38).
-                // Its tile address varies by stage. Keep it screen-relative
-                // while the original LCD and expanded camera diverge.
-                if(!engine && view16(obj,0)==0x4026 && view16(obj,2)==0xc060 &&
-                   (view16(obj,4)&0xfc00)==0x6000) nativeSkip[0][i]=3;
+                if(!engine && titleGo(job,view16(obj,0),view16(obj,2),view16(obj,4)))
+                    nativeSkip[0][i]=3;
                 if((view16(obj,4)&0xfc00)==0x1800 && (view16(obj,0)&0x300)!=0x200) {
                     nativeSkip[engine][i]=1;
                     if(!engine) {
@@ -1162,11 +1251,11 @@ struct WorldFrame {
                 }
                 // A reversal must not reset a fish just because a narrower
                 // surface clipped it sooner. Retire only beyond the largest
-                // supported horizontal view around the same camera centre.
+                // supported view, including a change of vertical framing.
                 if(start==sceneryParts.size() && !inView && history.count) {
-                    const int cx=worldLeft+width/2;
-                    objects::ViewBounds retention{cx-WorldViewport::maxWidth/2,worldTop,
-                                                   WorldViewport::maxWidth,height};
+                    constexpr int rows=WorldViewport::maxHeight;
+                    const auto retention=view.zoomEnvelope(WorldViewport::maxWidth,rows,
+                                                           framing.bias,StageFraming::maxBias(rows));
                     bool nearby=retention.intersects(p.x,p.y,frames[p.frame]);
                     for(unsigned j=0;j<history.count && !nearby;++j) {
                         const auto& f=history.poses[j];
@@ -1196,11 +1285,11 @@ struct WorldFrame {
         previousEventMap=stageObjectMap;
         if(viewportStage/2==1) {
             if(colorFile()) fprintf(stderr,"water %u %d %d\n",stageClock,waterRow,worldTop);
-            drawSurface=registry && job.vram[0];
+            drawSurface=registry && job.vram[0] && resolveSurface(job);
             if(drawSurface) {
                 for(int e:{0,1}) for(int i=0;i<128;++i) {
                     const auto* obj=job.oam[e]+8*i;
-                    if(surfaceTile(view16(obj,0),view16(obj,2),view16(obj,4)))
+                    if(surfaceTile(e,view16(obj,0),view16(obj,2),view16(obj,4)))
                         nativeSkip[e][i]=1;
                 }
             }
@@ -1977,8 +2066,29 @@ struct WorldFrame {
 
     // Water Palace reserves the first two 32x8 OBJ tiles in palette 3.
     // The guest submits eight tiles per LCD and may omit both LCDs in the gap.
-    static bool surfaceTile(unsigned a,unsigned b,unsigned c) {
-        return (a&0xff00)==0x4000 && (b&0xfe00)==0x4000 && (c&~2u)==0x3000;
+    // ZoneFx_Zone2_LoadSprites allocates after the attract-mode labels.
+    // Resolve both animators before suppressing any native crest cells.
+    unsigned surfaceAttr[2]{}, surfaceStep[2]{};
+    bool resolveSurface(const LineJob& job) {
+        const auto fx=cell_read<uint32_t>(0x0236ac18);
+        if(fx<0x02000000 || fx>0x023ff6b0) return false;
+        for(int e:{0,1}) {
+            const auto anim=fx+0x8bc+e*0x48;
+            const auto base=cell_read<uint32_t>(0x02072c70+4*e);
+            const auto offset=cell_read<uint32_t>(anim+0x34)-base;
+            const auto bank=cell_read<uint16_t>(anim+0x44);
+            const unsigned stride=32u<<((job.unit[e].dispcnt>>20)&3);
+            if(!base || bank>15 || stride>128 || offset%stride || offset>1024*stride-256)
+                return false;
+            surfaceAttr[e]=(bank<<12)|(offset/stride);
+            surfaceStep[e]=128/stride;
+        }
+        return true;
+    }
+
+    bool surfaceTile(int e,unsigned a,unsigned b,unsigned c) const {
+        return (a&0xff00)==0x4000 && (b&0xfe00)==0x4000 &&
+               (c==surfaceAttr[e] || c==surfaceAttr[e]+surfaceStep[e]);
     }
 
     void paintWaterSurface(const LineJob& job) {
@@ -1987,7 +2097,7 @@ struct WorldFrame {
         auto& strip=surfaceStrip;
         strip.colors.assign(64*8,0);
         for(int part=0;part<2;++part) {
-            alignas(4) uint16_t obj[]={0x4000,0x4000,uint16_t(0x3000+part*2),0};
+            alignas(4) uint16_t obj[]={0x4000,0x4000,uint16_t(surfaceAttr[0]+part*surfaceStep[0]),0};
             for(int row=0;row<8;++row) {
                 Pixel line[32]{};
                 render_obj_line(job.unit[0],0,row,line,32,reinterpret_cast<const uint8_t*>(obj),
@@ -2063,7 +2173,7 @@ struct WorldFrame {
         for(int e:{0,1}) for(const auto& s:pending_cells) {
             if(e!=s.engine) continue;
             if(s.promptDistance>=0 && e!=promptEngine) continue;
-            if(drawSurface && surfaceTile(s.oam[0],s.oam[1],s.oam[2])) continue;
+            if(drawSurface && surfaceTile(e,s.oam[0],s.oam[1],s.oam[2])) continue;
             if(openingHud && (s.oam[2]&0xfc00)==0x1800) continue;
             const bool managed=s.decoration && std::find(managedPlacements.begin(),managedPlacements.end(),
                                                         s.decoration)!=managedPlacements.end();
@@ -2599,7 +2709,7 @@ struct WorldFrame {
     }
 
     void targetHint() {
-        if(!rush_hud::reticle || pauseHud || openingAlpha || fadeBlack) return;
+        if(!rush_hud::reticle || pauseHud || openingAlpha || fadeBlack || flightWhite) return;
         const unsigned player=cell_read<uint32_t>(0x0236ac60);
         if(player<0x02000000 || player>0x023ffc00 || (player&3) ||
            cell_read<uint32_t>(player+0x32c)&0x40 || cell_read<uint32_t>(player+0x58)&1) return;
@@ -2639,6 +2749,7 @@ struct WorldFrame {
                 c=to_rgb32(blend5(0x003f3f3f,world_rgb6(c),openingAlpha));
             }
         }
+        targetHint(); // Observe the fade before its strength is consumed.
         // Native HUD texels receive master brightness during LCD scanout.
         // Apply the same fade once to the expanded world underneath.
         if(fadeBlack) {
@@ -2651,7 +2762,6 @@ struct WorldFrame {
                 pixels[i]=to_rgb32(brighten(world_rgb6(pixels[i]),flightWhite,0u));
             flightWhite=0;
         }
-        targetHint();
         const WorldViewport viewport{width,height};
         // Unprojected LCD actors can overlap relocated HUD texels. Finish
         // both actor layers first. Projected frames have no actor mask.

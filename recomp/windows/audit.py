@@ -23,7 +23,8 @@ def audit():
     expected = set(SOURCE)
     if Path(".git").exists():
         files = set(subprocess.check_output(["git", "ls-files"], text=True).splitlines())
-        require(files == expected, f"Unexpected tracked file set {files ^ expected}")
+        repo_only = {"assets/sonic-rush-rescreened-banner.svg"}
+        require(files == expected | repo_only, f"Unexpected tracked file set {files ^ (expected | repo_only)}")
     for name in expected:
         text = Path(name).read_text(encoding="utf-8")
         require(not re.search(r"(?i)(?:[A-Z]:[\\/](?:users|documents and settings)[\\/]|/home/[a-z0-9._-]+/|-----BEGIN [A-Z ]*PRIVATE KEY-----)", text),

@@ -1,4 +1,4 @@
-param([ValidateSet('x86_64','arm64-v8a')][string]$Abi='x86_64')
+param([ValidateSet('x86_64','arm64-v8a','armeabi-v7a')][string]$Abi='x86_64')
 $ErrorActionPreference="Stop"
 $PSNativeCommandUseErrorActionPreference=$true
 Push-Location "$PSScriptRoot/.."

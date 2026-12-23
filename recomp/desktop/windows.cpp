@@ -357,6 +357,7 @@ int android_frontend() {
         }
         int delta=0;
         keys=options.input(keys,delta);
+        if(!options.visible || options.sound>=0) pendingOptionSound=options.sound;
         if(delta) {
             change(delta);
             if(options.cursor>=desktop::Options::Resolution) deadline=Clock::now();
@@ -377,6 +378,11 @@ int android_frontend() {
         }
         short pcm[4096];
         int frames=nds_spu_read_output(pcm,2048);
+        if(menuProbe && options.visible && frames>0) {
+            uint32_t hash=2166136261u;
+            for(int j=0;j<frames*2;++j) hash=(hash^uint16_t(pcm[j]))*16777619u;
+            fprintf(stderr,"options-audio frame=%u cue=%d pcm=%08x\n",i,options.sound,hash);
+        }
         rush_hud::gain(pcm,frames*2,options.volume);
         if(!menuProbe && (replay.empty() || paced)) {
             if(!fallback && !audio.push(pcm,frames,Clock::now()-deadline>std::chrono::milliseconds(13))) {

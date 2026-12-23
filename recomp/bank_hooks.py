@@ -9,6 +9,7 @@ def patch_banks(directory):
         text = text.replace(old, new)
 
     patch_pause_menu(directory)
+    patch_options_sound(directory)
 
     # The transform movie normally alternates two clamped camera targets.
     # Substitute only the local target Y inside G3i_LookAt_, after its load.
@@ -93,3 +94,29 @@ def patch_pause_menu(directory):
         bus_write_u16(_ea_02055D54, (uint16_t)_v_02055D54);
     }
 """ + anchor), encoding="utf8", newline="\n")
+
+
+def patch_options_sound(directory):
+    # USA Task_RunMain tail-calls Task_RunList. Its normal BX LR can
+    # tail-call SysSound_PlaySE instead, preserving LR and the guest stack.
+    # Never do this for the VBlank list, which shares the same epilogue.
+    anchor = "    uint32_t _bxt_02036E90 = g_cpu.R[14];"
+    matches = []
+    for source in directory.glob("sonic_arm9_main_*.c"):
+        code = source.read_text(encoding="utf8")
+        if anchor in code:
+            matches.append((source, code))
+    if len(matches) != 1 or matches[0][1].count(anchor) != 1:
+        raise ValueError("Missing unique USA task list return")
+    entry, code = matches[0]
+    if "rush_take_option_sound(" in code:
+        return
+    entry.write_text(code.replace(anchor, anchor + """
+    if (_bxt_02036E90 == 0x02000BE4u) {
+        extern int rush_take_option_sound(void);
+        int cue = rush_take_option_sound();
+        if (cue >= 0) {
+            g_cpu.R[0] = (unsigned)cue;
+            _bxt_02036E90 = 0x02052105u;
+        }
+    }"""), encoding="utf8", newline="\n")

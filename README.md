@@ -1,13 +1,13 @@
 ![Sonic Rush Rescreened banner](assets/sonic-rush-rescreened-banner.svg)
 
-# Sonic Rush Rescreened v0.9.0 — Windows PC and Android Public Beta
+# Sonic Rush Rescreened v0.9.1 — Windows PC and Android Public Beta
 
-**[Download the Windows builder from Releases](../../releases/latest)** · [Developer guide](TESTING.md) · [How it works](ARCHITECTURE.md)
+**[Download the Windows builder from Releases](../../releases/tag/v0.9.1-beta)** · [Developer guide](TESTING.md) · [How it works](ARCHITECTURE.md)
 
 1. On a PC running Windows 10 or 11 x64, download **Sonic-Rush-Rescreened-Windows.zip** under **Assets**. Choose the builder ZIP, skip GitHub’s source archives.
 2. Right-click the ZIP and choose **Extract All**. Open the **Sonic Rush Rescreened** folder.
 3. Put your own uncompressed **Sonic Rush (USA) revision 0** `.nds` file beside **RushBuilder.exe**. It should be 64 MiB with CRC32 `3D630830`.
-4. Open **RushBuilder.exe**. It selects the matching ROM automatically. Choose **Windows**, **Android** or **Both** under **Build for**, then click the build button.
+4. Open **RushBuilder.exe**. It selects the matching ROM automatically. Choose **Windows (x64)**, **Android (ARM64)**, **Both**, or **Android (ARMv7, experimental)** under **Build for**, then click the build button.
 
 Allow 15 GiB of free space. The first build downloads about 400 MiB for Windows, 1.6 GiB for Android or 1.7 GiB for both. It will keep its tool cache in the extracted folder. Android builds ask you to review the Android SDK agreement.
 
@@ -18,9 +18,11 @@ Allow 15 GiB of free space. The first build downloads about 400 MiB for Windows,
 - **Windows PC (x64)** — Extract the new `Sonic-Rush-Rescreened-PC.zip` into its own folder. Run `SonicRushRescreened.exe` and keep the other files with it.
 - **Android 10 or later, ARM64** — Copy just `Rush-ARM64.apk` to your device and install it. The game prepares its data automatically on first launch.
 
+- **Android 10 or later, ARMv7 (experimental)**. Choose the ARMv7 option, then install `Rush-ARMv7.apk`. OpenGL ES 3.0 is required. The development build passed boot and save/reload on an Android 11 emulator with ARM translation. Physical ARMv7 performance and Android 10 runtime are unverified.
+
 **Keep `KEEP FOR UPDATES.jks` safe.** Back it up privately and put it beside `RushBuilder.exe` whenever you build an Android update. Without the same signing key, Android will reject an in-place update. Uninstalling can erase your save.
 
-Keep both game outputs private. Both contain the entire ROM and locally generated game code. Only share the builder release. No game,ROM or copyright material is provided here.
+Keep both game outputs private. Both contain the entire ROM and locally generated game code. Only share the builder release. The release ZIP contains the builder and its source resources. It excludes the ROM and player-generated builds.
 
 If the ROM isn't selected, extract it first and check the region and revision. It must be a plain .nds file. Renaming a different version won’t work. If a build fails, check free space and `build.log` beside the builder. Remove personal information before sharing log excerpts.
 

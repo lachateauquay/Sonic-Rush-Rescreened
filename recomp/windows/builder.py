@@ -1,4 +1,4 @@
-"""Build the same static ARM64 APK as a Windows development checkout."""
+"""Build an Android APK or Windows game ZIP from the user cartridge."""
 import concurrent.futures
 import hashlib
 import json
@@ -124,8 +124,24 @@ WINDOWS_FILES = ("SonicRushRescreened.exe", "game.nds", "game.toml", "lcd-font.b
                  "viewport-art.bin", "desktop-bars.bin", "SDL3.dll", "SDL3-LICENSE.txt")
 
 
-def verify_apk_rom(apk):
+def verify_apk_abi(archive, abi):
+    library = f"lib/{abi}/libnds_runner.so"
+    libraries = [name for name in archive.namelist() if name.startswith("lib/") and name.endswith(".so")]
+    if libraries != [library]:
+        raise ValueError(f"Expected one {abi} runner in the local APK")
+    with archive.open(library) as stream:
+        header = stream.read(20)
+    elf_class, machine = (1, 40) if abi == "armeabi-v7a" else (2, 183)
+    if (header[:7] != b"\x7fELF" + bytes((elf_class, 1, 1)) or
+            int.from_bytes(header[16:18], "little") != 3 or
+            int.from_bytes(header[18:20], "little") != machine):
+        raise ValueError(f"Incorrect ELF architecture for {abi}")
+
+
+def verify_apk_rom(apk, abi=None):
     with zipfile.ZipFile(apk) as archive:
+        if abi:
+            verify_apk_abi(archive, abi)
         if [n for n in archive.namelist() if n.lower().endswith(".nds")] != ["assets/game.nds"]:
             raise ValueError("Expected one ROM in the local APK")
         with archive.open("assets/game.nds") as stream:
@@ -144,8 +160,11 @@ def windows_zip(play, destination):
 
 
 def build(root, home, rom, target="android"):
-    if target not in ("android", "windows", "both"):
-        raise ValueError("Choose android, windows or both.")
+    if target not in ("android", "android-armv7", "windows", "both"):
+        raise ValueError("Choose android, android-armv7, windows or both.")
+    abi, arch = ("armeabi-v7a", "ARMv7") if target == "android-armv7" else ("arm64-v8a", "ARM64")
+    apk_name = f"Rush-{arch}.apk"
+    build_windows = target in ("windows", "both")
     if rom.stat().st_size != 67108864 or digest(rom) != ROM_SHA:
         raise ValueError("Select an unmodified USA rev 0 .nds (64 MiB).")
     if shutil.disk_usage(root).free < 15 * 1024**3:
@@ -180,22 +199,22 @@ def build(root, home, rom, target="android"):
         run("Translating the ROM...", "python", "recomp/generate.py", "rush05-review",
             "input.nds", "build/recomp/host")
         run("Preparing the game engine...", "python", "recomp/port.py")
-        expected = "43d9daebcdb2b948397d4d92ef4cfe09a39c496551b17d224c5cb7252c24855f"
+        expected = "915b71e06450487bef0bbd580cded93e3593ee13640209ffb54ff92c39cf24ba"
         actual = bank_digest(work / "host/title-banks")
         if actual != expected:
             raise ValueError(f"Generated game code differs from the tested build ({actual}).")
         if target != "windows":
             print("Building Android Apk", flush=True)
-            run("Configuring ARM64...", "pwsh", "-NoProfile", "-File", "recomp/configure.ps1",
-                "-Abi", "arm64-v8a")
-            run("Compiling ARM64. This can take several minutes...", "ninja", "-C",
-                "build/recomp/arm64-v8a", "-j", os.environ["RUSH_JOBS"], "nds_runner")
+            run(f"Configuring {arch}...", "pwsh", "-NoProfile", "-File", "recomp/configure.ps1",
+                "-Abi", abi)
+            run(f"Compiling {arch}. This can take several minutes...", "ninja", "-C",
+                f"build/recomp/{abi}", "-j", os.environ["RUSH_JOBS"], "nds_runner")
             run("Packaging and signing...", "pwsh", "-NoProfile", "-File", "recomp/package.ps1",
-                "-Project", str(root / "rush05-review"), "-Rom", "input.nds", "-Abi", "arm64-v8a")
+                "-Project", str(root / "rush05-review"), "-Rom", "input.nds", "-Abi", abi)
             run("Checking signature...", str(root / "jdk/bin/java.exe"), "-jar",
                 str(root / "sdk/build-tools/35.0.0/lib/apksigner.jar"), "verify", str(work / "test.apk"))
-            verify_apk_rom(work / "test.apk")
-        if target != "android":
+            verify_apk_rom(work / "test.apk", abi)
+        if build_windows:
             print("Building Windows ZIP", flush=True)
             assets = work / "assets"
             if target == "windows":
@@ -211,9 +230,9 @@ def build(root, home, rom, target="android"):
     if target != "windows":
         if not key.exists():
             shutil.copyfile(work / key.name, key)
-        (work / "test.apk").replace(home / "Rush-ARM64.apk")
-        print("APK ready:", home / "Rush-ARM64.apk", flush=True)
-    if target != "android":
+        (work / "test.apk").replace(home / apk_name)
+        print("APK ready:", home / apk_name, flush=True)
+    if build_windows:
         (work / "windows.zip").replace(home / "Sonic-Rush-Rescreened-PC.zip")
         print("Windows ZIP ready:", home / "Sonic-Rush-Rescreened-PC.zip", flush=True)
 

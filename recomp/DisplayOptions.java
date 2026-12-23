@@ -91,6 +91,7 @@ final class DisplayOptions {
     private boolean selected;
     private static final int ROWS=240;
     private int columns, shift, extension, pitch, first, guestRows;
+    private final int[] barStart=new int[settings.length];
     private int reveal=32, progress;
     private final int[] slide={64,61,58,57,56};
 
@@ -178,6 +179,7 @@ final class DisplayOptions {
         if(left>=246) return;
         int remaining=Math.max(0,12-age);
         int offset=(columns-10-shift-left)*remaining*remaining/144;
+        if(bar!=null) barStart[row-guestRows]=shift+offset+left;
         int end=Math.min(246+extension,columns-10-shift-offset);
         for(int j=0;j<HEIGHT;j++) {
             int src=(192+srcY+j)*256, bg=backgroundLine(srcY+j);
@@ -318,6 +320,7 @@ final class DisplayOptions {
         int base=worldBase(pixels);
         backdrop(pixels,base);
         for(int row=0;row<guestRows;row++) drawRow(pixels,base,row,null,0);
+        java.util.Arrays.fill(barStart,columns);
         for(int row=0;row<bars.length;row++) {
             boolean active=selected && cursor==row;
             steps[row]=Math.max(0,Math.min(slide.length-1,steps[row]+(active?1:-1)));
@@ -378,28 +381,38 @@ final class DisplayOptions {
         return (1<<28)|(x<<12)|(y<<20);
     }
 
+    private int sound=-1;
+    synchronized int takeSound() {
+        int cue=sound;
+        sound=-1;
+        return cue;
+    }
+
     synchronized boolean touch(int point) {
-        if(top==0) return false;
+        if(top==0 || reveal==0) return false;
         int x=canvasX(point),y=canvasY(point);
         if(Math.abs(x-30-shift/2)<22) {
             if(Math.abs(y-60)<22 && firstVisible>0) touchScroll=0;
             else if(Math.abs(y-180)<22 && firstVisible<bars.length-EXTRA_ROWS)
                 touchScroll=bars.length-EXTRA_ROWS;
             else return false;
+            sound=4;
             return true;
         }
         if(x<shift+56 || x>=columns-10 || y<top) return false;
         int row=(y-top)/pitch;
         if(row>=EXTRA_ROWS+firstVisible || row>=bars.length || (y-top)%pitch>=HEIGHT) return false;
+        if(x<barStart[row]) return false;
         if(selected) cursor=row;
         host.cycle(settings[row],1);
+        sound=0;
         return true;
     }
 
     synchronized int input(int keys) {
         int pressed=keys&~previous;
         previous=keys;
-        if(top==0) { verticalAge=0; return keys; }
+        if(top==0) { sound=-1; verticalAge=0; return keys; }
         // Feed a held direction as pulses so the guest's auto-repeat
         // cannot skip the extra row or trap the cursor on it.
         int vertical=keys&192;
@@ -414,6 +427,7 @@ final class DisplayOptions {
             if(!selected) cursor=up?bars.length-1:0;
             else if(next>=0 && next<bars.length) {
                 cursor=next;
+                sound=4;
                 return keys;
             }
             return keys|(up?64:128);
@@ -422,6 +436,7 @@ final class DisplayOptions {
         if((pressed&49)!=0) {
             int step=(pressed&32)!=0?-1:1;
             host.cycle(settings[cursor],step);
+            sound=(pressed&1)!=0?0:4;
         }
         return keys&~49;
     }

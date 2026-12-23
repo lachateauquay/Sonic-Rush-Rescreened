@@ -93,6 +93,10 @@ struct StageFraming {
     }
 
     void reset() { offset=speed=0; previous=-1; stable=settle=bias=rideWeight=goalFrame=lastWidth=0; }
+    static int maxBias(int height) {
+        // Retain at least half a native LCD on either side of the player.
+        return std::max(0,std::min(height/5,(height-192)/2));
+    }
     int origin(int height,int extent,int zone,int act,int x,int y,int lcd,int nativeY) {
         int key=zone*256+act;
         if(stage!=key) { reset(); stage=key; }
@@ -106,8 +110,7 @@ struct StageFraming {
             if(zone==r.zone && act==r.act && x>=r.left && x<r.right &&
                y>=r.top && y<r.bottom) { overridden=true; break; }
         }
-        // Retain at least half a native LCD on either side of the player.
-        int travel=std::max(0,std::min(height/5,(height-192)/2));
+        const int travel=maxBias(height);
         int target=lcd ? travel : -travel;
         if(mode==Center || overridden) target=0;
         else if(mode==Adaptive) {

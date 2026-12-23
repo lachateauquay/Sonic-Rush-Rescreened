@@ -157,7 +157,7 @@ class WindowsBuilder(unittest.TestCase):
                 builder.windows_zip(play, package)
 
     def test_invalid_target_before_setup(self):
-        with self.assertRaisesRegex(ValueError, "android, windows or both"):
+        with self.assertRaisesRegex(ValueError, "android, android-armv7, windows or both"):
             builder.build(None, None, None, "unknown")
 
     def test_portable_zip(self):
@@ -227,6 +227,19 @@ class WindowsBuilder(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "SHA-256"):
                 builder.download(*args)
             self.assertEqual(path.read_bytes(), b"stale")
+
+    def test_apk_architecture_matches_selected_target(self):
+        for abi, elf_class, machine in (("armeabi-v7a", 1, 40), ("arm64-v8a", 2, 183)):
+            image = io.BytesIO()
+            elf = b"\x7fELF" + bytes((elf_class, 1, 1)) + bytes(9)
+            elf += bytes((3, 0, machine, 0))
+            with ZipFile(image, "w") as archive:
+                archive.writestr(f"lib/{abi}/libnds_runner.so", elf)
+            with ZipFile(image) as archive:
+                builder.verify_apk_abi(archive, abi)
+                other = "arm64-v8a" if abi == "armeabi-v7a" else "armeabi-v7a"
+                with self.assertRaises(ValueError):
+                    builder.verify_apk_abi(archive, other)
 
     def test_bank_identity_includes_names_and_contents(self):
         with TemporaryDirectory() as tmp:

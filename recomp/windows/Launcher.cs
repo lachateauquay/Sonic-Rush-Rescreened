@@ -8,8 +8,8 @@ using System.Drawing;
 using System.Threading.Tasks;
 using System.Runtime.InteropServices;
 
-[assembly: AssemblyVersion("0.9.0.0")]
-[assembly: AssemblyInformationalVersion("0.9.0-beta")]
+[assembly: AssemblyVersion("0.9.1.0")]
+[assembly: AssemblyInformationalVersion("0.9.1-beta")]
 
 class Launcher : Form {
     static readonly string Home = Path.GetDirectoryName(Application.ExecutablePath);
@@ -22,7 +22,7 @@ class Launcher : Form {
     readonly ComboBox target = new ComboBox { Width = 250, DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Build for:" };
     readonly Label requirements = new Label { AutoSize = true };
     readonly Label phase = new Label { AutoSize = true };
-    static readonly string[] Targets = {"android","windows","both"};
+    static readonly string[] Targets = {"android","windows","both","android-armv7"};
     bool busy;
 
     Launcher() {
@@ -46,12 +46,12 @@ class Launcher : Form {
         status.Height = 48;
         Add(folder, 316, 213);
         Add(build, 446, 213);
-        target.Items.AddRange(new object[] {"Android (ARM64)", "Windows (x64)", "Both"});
+        target.Items.AddRange(new object[] {"Android (ARM64)", "Windows (x64)", "Both", "Android (ARMv7, experimental)"});
         target.SelectedIndexChanged += delegate {
             int index = target.SelectedIndex;
-            build.Text = new[] {"Build APK", "Build ZIP", "Build both"}[index];
-            folder.Text = new[] {"Show APK", "Show ZIP", "Open folder"}[index];
-            requirements.Text = "Requires a " + new[] {"1.6 GiB", "400 MiB", "1.7 GiB"}[index] +
+            build.Text = new[] {"Build APK", "Build ZIP", "Build both", "Build APK"}[index];
+            folder.Text = new[] {"Show APK", "Show ZIP", "Open folder", "Show APK"}[index];
+            requirements.Text = "Requires a " + new[] {"1.6 GiB", "400 MiB", "1.7 GiB", "1.6 GiB"}[index] +
                                 " download and 15 GiB of free space.";
             folder.Visible = false;
             SetExpanded(false);
@@ -66,7 +66,7 @@ class Launcher : Form {
         };
         build.Click += Build;
         folder.Click += delegate {
-            var file = target.SelectedIndex == 0 ? "Rush-ARM64.apk" : "Sonic-Rush-Rescreened-PC.zip";
+            var file = new[] {"Rush-ARM64.apk", "Sonic-Rush-Rescreened-PC.zip", "", "Rush-ARMv7.apk"}[target.SelectedIndex];
             Process.Start("explorer.exe", target.SelectedIndex == 2 ? Home :
                           "/select,\"" + Path.Combine(Home, file) + "\"");
         };
@@ -154,7 +154,7 @@ class Launcher : Form {
             await Task.Run(() => Run(input, this, platform));
             phase.Text = "Build complete";
             status.Text = new[] {"Install Rush-ARM64.apk. Keep the APK private and save KEEP FOR UPDATES.jks.", "Extract Sonic-Rush-Rescreened-PC.zip to play. Keep this ZIP private.",
-                                 "Keep the APK and Windows ZIP private. Save KEEP FOR UPDATES.jks."}[index];
+                                 "Keep the APK and Windows ZIP private. Save KEEP FOR UPDATES.jks.", "Install Rush-ARMv7.apk. Keep the APK private and save KEEP FOR UPDATES.jks."}[index];
             folder.Visible = true;
         } catch (Exception error) {
             phase.Text = "Build stopped";
@@ -188,7 +188,7 @@ class Launcher : Form {
 
     static void Run(string input, Launcher window, string platform) {
         if (Array.IndexOf(Targets, platform) < 0)
-            throw new ArgumentException("Choose android, windows or both.");
+            throw new ArgumentException("Choose android, android-armv7, windows or both.");
         Directory.CreateDirectory(Home);
         using (File.Open(Path.Combine(Home, "build.lock"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None)) {
             var physical = Path.Combine(Home, "w" + Guid.NewGuid().ToString("N").Substring(0,8));

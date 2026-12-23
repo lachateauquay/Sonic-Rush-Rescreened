@@ -1,5 +1,15 @@
 #pragma once
 // Shared USA runner hooks. Include once in the platform frontend.
+// Only the game thread writes and consumes this one-shot request.
+// Guest Options uses 4 for movement, 0 for accept and 1 for cancel.
+static int pendingOptionSound=-1;
+extern "C" int rush_take_option_sound() {
+    const int cue=pendingOptionSound;
+    pendingOptionSound=-1;
+    if(cue>=0) fprintf(stderr,"options sound=%d\n",cue);
+    return cue;
+}
+
 #include "sonic_pc_settings.h"
 #include "state.h"
 #include "scheduler.h"

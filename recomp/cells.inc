@@ -448,11 +448,13 @@ static void collect_cell(unsigned pc,const uint32_t* r) {
     // follows a player in world space. Keep its clipped BAC fragments
     // in the margin pass. The native LCD still owns the overlap.
     bool swingPrompt=false;
-    if(pc==0x02032e68 && !priority && palette==1 && anim>=0x020000dc && anim<0x023fffb8) {
+    if((pc==0x02032e68 || pc==0x020329e8) && !priority && palette==1 && anim>=0x020000dc && anim<0x023fffb8) {
         const auto work=anim-(engine?0xdc:0x94);
         const auto state=u32(work+0x68);
-        swingPrompt=state==0x0232f53c &&
-                    u32(work+0x88)==u32(0x0236ac60);
+        // Night Carnival SwingSky and Dead Line Swing both use HUD bank 1.
+        const auto owner=u32(work+0x88);
+        swingPrompt=(state==0x0232f53c || state==0x0232f6f4) &&
+                    owner && owner==u32(0x0236ac60);
     }
     // Keep exact OBJ ownership for patrols, including fully native cells.
     // Only a short visual handoff can claim them from the native pass.
@@ -482,7 +484,10 @@ static void collect_cell(unsigned pc,const uint32_t* r) {
         cell.enemyEntry=enemyEntry;
         cell.cannon=cannon;
         cell.crane=crane;
-        if(swingPrompt) cell.promptDistance=std::abs(int16_t(u32(sp+20))-96);
+        if(swingPrompt) {
+            const int origin=matrix?y+h/2:int16_t(u32(sp+20));
+            cell.promptDistance=std::abs(origin-96);
+        }
         cell.livePart=decoration.livePart;
         if(cell.livePart || !cell.decoration) cell.submission=u32(0x022c4580);
         cell.order=cell_read<uint8_t>(anim+0x46);

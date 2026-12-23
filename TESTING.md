@@ -41,6 +41,8 @@ Start-Process -FilePath .\RushBuilder.exe -ArgumentList '"input.nds" both' -Wait
 
 Expect exit code 0, a PC ZIP and an ARM64 APK. Use the [player instructions](README.md#start-playing). Keep saves backed up. Test an Android update with the same key. A different application ID installs separately.
 
+For the experimental Android build, pass `android-armv7` as the second argument to RushBuilder.exe. Expect `Rush-ARMv7.apk`. Check that the APK declares API 29 and contains only the `armeabi-v7a` native library. On an ARMv7-capable Android emulator with OpenGL ES 3.0, check boot, fresh save creation, an earned progress write and restoration after stopping and relaunching the app. The Android 11 Google APIs x86 image supports translated ARMv7. Use SwiftShader if its host renderer only exposes ES 2.0.
+
 ## Regression checklist
 
 - Reject a renamed non-ROM and a wrong revision. Check the signed APK contains exactly one verified assets/game.nds. Install it on a device without a ROM and confirm the first launch skips the file picker. Rebuild with KEEP FOR UPDATES.jks and verify a save-preserving update. The Windows game ZIP must contain game.nds. Neither game output belongs in a release.

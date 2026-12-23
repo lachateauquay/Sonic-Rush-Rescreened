@@ -6,6 +6,8 @@ from pathlib import Path
 source = r"""
 #include "recomp/sprite_pass.hpp"
 #include "recomp/scenery.hpp"
+#include "recomp/viewport.hpp"
+#include "recomp/framing.hpp"
 #include <cassert>
 
 using namespace objects;
@@ -21,6 +23,30 @@ struct Placement {
 };
 int main() {
     struct Bounds { int x=-8, y=-16, w=16, h=16; };
+    // Narrowing from 2x to 1x must not retire an unloaded fish above
+    // the visible strip, or a reversal recreates it at its authored Y.
+    for(int width:{256,341}) {
+        ViewBounds tight{500-width/2,404,width,192};
+        constexpr int rows=WorldViewport::maxHeight;
+        const int limit=StageFraming::maxBias(rows);
+        auto keep=tight.zoomEnvelope(WorldViewport::maxWidth,rows,0,limit);
+        Bounds art{};
+        assert(!tight.intersects(500,360,art) && !tight.intersects(500,385,art));
+        assert(keep.intersects(500,360,art) && keep.intersects(500,385,art));
+        assert(!keep.intersects(500,232,art) && !keep.intersects(500,784,art));
+        // Water Palace Act 1, tick 1214. Both the authored point and the
+        // released fish are above a centered 384-row rectangle.
+        ViewBounds narrow{3766-width/2,2370,width,192};
+        auto area=narrow.zoomEnvelope(WorldViewport::maxWidth,rows,0,limit);
+        // At 1216 the view is wide again but the bias is still settling.
+        ViewBounds wide{3510,2281,512,384};
+        assert(wide.zoomEnvelope(WorldViewport::maxWidth,rows,0,limit).intersects(3549,2267,art));
+        for(int bias:{-limit,0,limit}) {
+            wide.top=2281-bias;
+            assert(wide.zoomEnvelope(WorldViewport::maxWidth,rows,bias,limit).top==2205);
+        }
+        assert(area.intersects(3557,2267,art) && area.intersects(3820,2248,art));
+    }
     // USA fountain and neon ball. Only the animated frame reaches the view.
     for(int width:{480,640}) {
         ViewBounds view{0,0,width,360};

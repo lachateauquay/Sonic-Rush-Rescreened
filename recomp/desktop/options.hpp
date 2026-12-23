@@ -115,7 +115,9 @@ struct Options {
 
     // Borrow the hidden Download Demo slot. The guest manages every original
     // row and submenu. Only consume pulses while traversing the new rows.
+    int sound=-1;
     unsigned input(unsigned keys,int& delta) {
+        sound=-1;
         int pressed=keys&~previous;
         previous=keys;
         if(!visible) { age=0; return keys; }
@@ -123,6 +125,7 @@ struct Options {
         if(displayPage && (pressed&2)) {
             displayPage=false;
             consumeBack=true;
+            sound=1;
             cursor=Resolution;
             notice=0;
         }
@@ -136,22 +139,27 @@ struct Options {
             bool up=vertical&64;
             int next=cursor+(up?-1:1);
             if(displayPage) {
+                sound=4;
                 cursor=next<Resolution?Count-1:next==Count?Resolution:next;
                 return keys;
             }
             if(!selected) cursor=up?Resolution:0;
             else if(next>=0 && next<=Resolution) {
                 cursor=next;
+                sound=4;
                 return keys;
             }
             return keys|(up?64:128);
         }
         if(!selected) return keys;
         if(!displayPage && cursor==Resolution) {
-            if(pressed&49) displayPage=true;
+            if(pressed&49) { displayPage=true; sound=0; }
             return keys&~49;
         }
-        if(pressed&49) delta=(pressed&32)?-1:1;
+        if(pressed&49) {
+            delta=(pressed&32)?-1:1;
+            sound=(pressed&1)?0:4;
+        }
         return keys&~49;
     }
 

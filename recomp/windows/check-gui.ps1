@@ -4,7 +4,9 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 $testRoot = Join-Path $env:TEMP ('Rush test ' + [guid]::NewGuid().ToString('N'))
 [IO.Directory]::CreateDirectory($testRoot) | Out-Null
-Expand-Archive build/recomp/portable/Sonic-Rush-Rescreened-Windows.zip $testRoot
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[IO.Compression.ZipFile]::ExtractToDirectory(
+    (Resolve-Path build/recomp/portable/Sonic-Rush-Rescreened-Windows.zip).Path, $testRoot)
 $folder = Join-Path $testRoot 'Sonic Rush Rescreened'
 $exe = Join-Path $folder 'RushBuilder.exe'
 $type = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($exe)).GetType('Launcher')
@@ -54,9 +56,9 @@ try {
     }
     if ((Get-LauncherField rom).Text -ne $copy) { throw 'ROM auto-selection failed' }
     Write-Output 'Auto-selected renamed ROM'
-    foreach ($index in 0,1,2) {
+    foreach ($index in 0,1,2,3) {
         (Get-LauncherField target).SelectedIndex = $index
-        if ((Get-LauncherField build).Text -ne @('Build APK','Build ZIP','Build both')[$index]) { throw 'Incorrect build button' }
+        if ((Get-LauncherField build).Text -ne @('Build APK','Build ZIP','Build both','Build APK')[$index]) { throw 'Incorrect build button' }
         Test-LauncherBuild $exe 'Select an unmodified*'
     }
     $timer.Start()

@@ -113,13 +113,26 @@ NdsSonicWorldMapHud nds_gpu2d_sonic_world_map_hud() {""")
 
     # Preserve the upper LCD's two halves on the stats plane. Keep BG0
     # independent so the guide's speech can move below the map.
+    replace("        if (map_hud) {\n            auto& frame", """        if (map_hud) {
+            // These layers now share the main engine's map canvas and fade.
+            const auto master = job.unit[0].master_bright;
+            const auto strength = std::min(16u, unsigned(master & 31));
+            const auto map_bright = [&](uint32_t color) {
+                if ((master >> 14) == 1) return brighten(color, strength, 0u);
+                if ((master >> 14) == 2) return darken(color, strength, 15u);
+                return color;
+            };
+            auto& frame""")
     replace("const auto art = text & 0x8000u ? text : portrait;",
             "const auto art = text;")
+    replace("guide[x] = art & 0x8000u ? to_rgb32(bright(",
+            "guide[x] = art & 0x8000u ? to_rgb32(map_bright(")
+    replace("stats[x] = to_rgb32(bright(color));", "stats[x] = to_rgb32(map_bright(color));")
     replace("stats[x] = 0u;", """stats[x] = 0u;
                 if (x >= 128) {
                     if(!(portrait & 0x8000u)) continue;
                     const auto panel = portrait;
-                    stats[x] = to_rgb32(bright(rgb6(static_cast<uint16_t>(panel))));
+                    stats[x] = to_rgb32(map_bright(rgb6(static_cast<uint16_t>(panel))));
                 }""")
 
     mark = 'uint8_t alpha5 = 0; // 3D-layer pixel: its 5-bit alpha 1..31 (0 = not 3D)'
@@ -132,6 +145,8 @@ NdsSonicWorldMapHud nds_gpu2d_sonic_world_map_hud() {""")
             if(worldPrompt) anchor=0; // SwingSky overlaps the timer at its apex
             else if(managed && managed[n]==2) anchor=8; // bottom-centre reward
             else if(managed && managed[n]==3) anchor=3; // title card Go!
+            else if(managed && managed[n]==6) anchor=9; // Demo Play
+            else if(managed && managed[n]==7) anchor=10; // Press Start
             else if(managed && managed[n]==4) anchor=7; // enemy room label and digits
             else if(priority==0 && (a2>>12)==1) {
                 // Hud_DrawTensionGauge stacks 32x8 strips up from y=170.
@@ -177,13 +192,18 @@ NdsSonicWorldMapHud nds_gpu2d_sonic_world_map_hud() {""")
         world.pixels+row*world.width : nullptr;
     sc.worldX=world.dx[engine];
     sc.worldWidth=world.width;
-    sc.pauseHud=world.width && world.pauseHud;
+    sc.pauseHud=world.width && world.pauseSprites;
     sc.projected3D=world.width && world.projected3D;
     sc.worldLayers=sc.worldRow && (world.stableDecorations || sc.projected3D)
         ? world.layers+row*world.width : nullptr;
     // HUD anchors belong to the whole LCD sprite. A scanline outside
     // the camera still contributes to a relocated reward or Go! prompt.
     sc.managed=world.width && world.stableDecorations ? world.nativeSkip[engine] : nullptr;
+    sc.demoRow=false;
+    if(!world.width && world.bossDemo) {
+        sc.managed=world.nativeSkip[engine];
+        sc.demoRow=engine==0 && world.demoRow(job,sc.actors);
+    }
     sc.traceOwners=sc.worldLayers && !world.traceOwners.empty()
         ? world.traceOwners.data()+row*world.width : nullptr;
 """)
@@ -260,7 +280,7 @@ void prepare_dependencies(const LineJob& job) {
         std::copy_n(job.line3d,256,centered.data()+(width-256)/2);
         line3d=centered.data();
     }""")
-    replace('if (menu || map_hud || line_general_path','if (sc.actor || menu || map_hud || line_general_path')
+    replace('if (menu || map_hud || line_general_path','if (sc.actor || world.bossDemo || menu || map_hud || line_general_path')
     replace('int map_right = 256) {',
             'int map_right = 256, int slots = 128, Pixel* actors = nullptr, bool pause_hud = false, '
             'const uint8_t* managed = nullptr, int results_shift = 0, bool mapControl = false) {')
@@ -321,6 +341,14 @@ void render_obj_line(""")
     replace('obj_window, wide && !scene, boost_margin, object_origin, map_right);',
             'obj_window, wide && !scene, boost_margin, object_origin, map_right, 128,\n'
             '                        sc.actor && width==256 ? sc.actors : nullptr, sc.pauseHud, sc.managed, results_shift, panorama==NdsSonicPanorama::WorldMap && engine==0);')
+    mark = '            if(mapControl && map_corner(a0,a1,a2)) continue;'
+    replace(mark, mark + '\n            if(managed && managed[n]==8) continue;')
+    # Both the native and panoramic boss outputs use the same active LCD.
+    end = 'panorama==NdsSonicPanorama::WorldMap && engine==0);'
+    replace(end, end + """
+        if(sc.demoRow && width>=256)
+            for(int x=0;x<256;++x) if(sc.actors[x].valid)
+                obj[(width-256)/2+x]=sc.actors[x];""")
     replace('for (int n=127;n>=0;--n)', 'for (int n=slots-1;n>=0;--n)')
     marker = 'struct LineScratch {'
     replace(marker, '#include "' + Path('recomp/effects.inc').resolve().as_posix() + '"\n' + """
@@ -331,6 +359,7 @@ static decltype(g_fb) effect_aux{}, effect_ref{};
 static int effect_mode=0;
 struct LineScratch {
     uint8_t *actor=nullptr;
+    bool demoRow=false;
     Pixel actors[256]{};
     uint32_t* worldRow=nullptr;
     uint8_t* worldLayers=nullptr;

@@ -129,6 +129,11 @@ struct Pose {
 
 struct ViewBounds {
     int left,top,width,height;
+    ViewBounds zoomEnvelope(int w,int h,int bias,int maxBias) const {
+        // Undo the current LCD bias before covering both possible extremes.
+        const int centerY=top+height/2+bias;
+        return {left+width/2-w/2,centerY-h/2-maxBias,w,h+2*maxBias};
+    }
     template<class Frame>
     bool intersects(int x,int y,const Frame& frame) const {
         const int dx=x+frame.x-left, dy=y+frame.y-top;

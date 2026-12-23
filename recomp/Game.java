@@ -197,6 +197,8 @@ public final class Game extends Activity implements DisplayOptions.Host {
             .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
             .setBufferSizeInBytes(Math.max(16384,AudioTrack.getMinBufferSize(rate,AudioFormat.CHANNEL_OUT_STEREO,AudioFormat.ENCODING_PCM_16BIT))).build();
     }
+    private int takeOptionSound() { return options.takeSound(); }
+
     private int input() {
         // Never hold the controller lock during a frame wait. A press that
         // arrives while pacing should affect the next update immediately.

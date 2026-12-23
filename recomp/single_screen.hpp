@@ -1,6 +1,17 @@
 extern const uint32_t* android_map_portrait(int,int&);
 extern const uint32_t* android_map_landscape(int&,int&,const uint32_t*&);
 extern bool android_world_black();
+// The original detector samples Sonic's nameplate and zone label. Blaze
+// uses a different palette for both. Require the entire matching pair
+// and every common frame pixel, including the retry fade guard colors.
+inline bool rush_boss_panel(const uint32_t* p) {
+    return sonic_boss_panel(p) || (p && p[76*256+20]==0xffe3ba92u &&
+        p[91*256+45]==0xff690800u && p[87*256+9]==0xfffbfbfbu &&
+        p[82*256+12]==0xfffbfbe3u && p[78*256+15]==0xfffbfbe3u &&
+        p[97*256+54]==0xff696969u && p[102*256+70]==0xff696969u &&
+        p[131*256+115]==0xff696969u);
+}
+
 // Native DS canvas. The presenter independently scales it to the Android surface.
 class SingleScreen {
     static constexpr int W=256,H=192;
@@ -15,7 +26,7 @@ class SingleScreen {
     bool bossPanelReady=false;
     bool bossOverlay=false;
     bool showBossPanel(const uint32_t* status) {
-        if(!sonic_boss_panel(status)) return false;
+        if(!rush_boss_panel(status)) return false;
         // On retry the status LCD briefly restores its normal palette
         // before the arena has finished fading. Only gate initial entry,
         // so later attack flashes cannot reset a live counter.
@@ -121,6 +132,10 @@ class SingleScreen {
         }
     }
 
+    static uint32_t fadeFromWhite(uint32_t color,unsigned opacity) {
+        auto mix=[&](unsigned v){return 255u-((255u-(v&255))*opacity>>4);};
+        return 0xff000000u|(mix(color>>16)<<16)|(mix(color>>8)<<8)|mix(color);
+    }
     int carouselRows=0;
     int fadeStep=0;
     void carousel(const uint32_t* art,int pitch,const uint32_t* fg,const uint32_t* top,int width) {
@@ -147,6 +162,10 @@ class SingleScreen {
         constexpr int bannerHeight=35, orbit=96, orbitY=88;
         const int portraitHeight=std::min(footer-bannerHeight+1,portraitWidth*H/W);
         const int bannerTop=footer-portraitHeight-bannerHeight+1;
+        // PlayerSelectMenu_BrightnessFade_Main fades both LCDs. The portrait,
+        // models and prompt already carry it. Only our generated art needs it.
+        const unsigned master=nds_gpu2d_read(0x0400006c,2);
+        const unsigned brighten=fadeStep==16 && (master>>14)==1 ? std::min(16u,master&31) : 0;
         auto distanceSquared=[](int x,int y) { return x*x+y*y; };
         for(int y=0;y<carouselRows;y++) {
             const int sy=H-1-(footer-1-y)*H/portraitHeight;
@@ -175,15 +194,16 @@ class SingleScreen {
                 if(radius<orbit*orbit) color=0xff00bafb;
                 if(radius<70*70) color=0xff0069ba;
                 if(radius<60*60) color=0xff009adb;
+                if(y>=footer) color=y==footer?0xfffbfbfb:y<footer+4?0xff00d3fb:
+                    (x+y)%6==0 && y%3==0?0xff183470:0xff102458;
+                if(brighten) color=fadeFromWhite(color,16-brighten);
                 // BG0 stops at the native LCD boundary. Pin that edge
                 // to the canvas so sliding art exits through the bezel.
                 const int sx=(pitch-W)/2+x*H/portraitHeight;
-                if(strip>=bannerHeight && radius>=(orbit+6)*(orbit+6) && unsigned(sy)<H && unsigned(sx)<unsigned(pitch)) {
+                if(y<footer && strip>=bannerHeight && radius>=(orbit+6)*(orbit+6) && unsigned(sy)<H && unsigned(sx)<unsigned(pitch)) {
                     const auto pixel=art[sy*pitch+sx];
                     if(((pixel>>24)&31)==1) color=pixel|0xff000000u;
                 }
-                if(y>=footer) color=y==footer?0xfffbfbfb:y<footer+4?0xff00d3fb:
-                    (x+y)%6==0 && y%3==0?0xff183470:0xff102458;
                 out[y*mapWidth+x]=color;
             }
         }
@@ -210,17 +230,42 @@ class SingleScreen {
             int dy=icon?carouselRows-116+y:menuTop+y;
             out[dy*mapWidth+dx]=pixel;
         }
-        if(fadeStep<16) for(int i=0;i<mapWidth*carouselRows;i++) {
-            auto c=out[i];
-            auto mix=[&](unsigned v){return 255u-((255u-(v&255))*fadeStep>>4);};
-            out[i]=0xff000000u|(mix(c>>16)<<16)|(mix(c>>8)<<8)|mix(c);
-        }
+        if(fadeStep<16) for(int i=0;i<mapWidth*carouselRows;i++)
+            out[i]=fadeFromWhite(out[i],fadeStep);
     }
     int previous=-1;
     static constexpr int maxMapWidth=448;
     std::vector<uint32_t> mapCanvas=std::vector<uint32_t>(maxMapWidth*menuRows/H*336);
     int mapWidth=0;
 
+    static void openingFrame(const uint32_t* src,uint32_t* out,int span) {
+        const int margin=(span-W)/2;
+        auto solid=[&](int x,uint32_t c) {
+            for(int y=0;y<H;++y) if(src[y*W+x]!=c) return false;
+            return true;
+        };
+        const auto bg=src[W/2];
+        int left=margin,gap=0;
+        if(solid(W/2,bg) && solid(W/2-1,bg)) {
+            // The two figures enter together. Close the extra space as
+            // they move inward, before ink reaches the central seam.
+            int clear=0;
+            while(clear<W/2 && solid(clear,bg) && solid(W-1-clear,bg)) ++clear;
+            int middle=0;
+            while(middle<W/2 && solid(W/2+middle,bg) && solid(W/2-1-middle,bg)) ++middle;
+            if(clear+middle) left=margin*clear/(clear+middle);
+            gap=span-W-2*left;
+        } else {
+            // Each solo portrait bleeds into just one edge.
+            const bool blankLeft=solid(0,bg),blankRight=solid(W-1,bg);
+            if(blankLeft!=blankRight) left=blankLeft?span-W:0;
+        }
+        for(int y=0;y<H;++y,src+=W,out+=span) {
+            std::fill_n(out,span,bg);
+            std::copy_n(src,W/2,out+left);
+            std::copy_n(src+W/2,W/2,out+left+W/2+gap);
+        }
+    }
     void overlay(const uint32_t* src,int pitch,int w,int h,int dx,int dy,int dw,int dh,
                  uint32_t key=0,uint32_t* output=nullptr,int stride=W) {
         if(!src) return;
@@ -230,7 +275,25 @@ class SingleScreen {
             if((pixel>>24) && pixel!=key) output[(dy+y)*stride+dx+x]=pixel;
         }
     }
-    void specialIntro(const uint32_t* logo,const uint32_t* fg,const uint32_t* wide,int span) {
+    std::vector<uint32_t> promptLayers;
+    int promptDelay=0;
+    void specialIntro(const uint32_t* logo,const uint32_t* fg,const uint32_t* wide,
+                      int span,const uint32_t* native,bool resized) {
+        // Two polygon lists in flight still use the previous raster center.
+        // The model also overlaps the prompt and scrolling panorama. Use
+        // the last coherent native layers until both lists have drained.
+        if(resized && !promptDelay) {
+            promptLayers.resize(2*W*H);
+            std::copy_n(fg,W*H,promptLayers.data());
+            std::copy_n(native,W*H,promptLayers.data()+W*H);
+        }
+        if(promptDelay) {
+            fg=promptLayers.data();
+            native=fg+W*H;
+            wide=nullptr;
+            --promptDelay;
+        }
+        if(resized) promptDelay=2;
         // The scroll and player share the touch LCD. Keep the model at
         // native size and put the other LCD's logo above the prompt.
         const int left=(span-W)/2;
@@ -253,9 +316,20 @@ class SingleScreen {
                 if(c!=line[0]) out[(52+j)*span+center-logoWidth/2+i]=c;
             }
         }
-        if(!wide) std::copy_n(nds_gpu2d_framebuffer(1),53*W,out);
+        // A width change can leave one frame without a matching panorama.
+        if(!wide) {
+            for(int y=0;y<53;y++) {
+                auto* line=out+y*span;
+                const auto* src=native+y*W;
+                // Continue the scrolling message rail through the gutters.
+                // White lettering can cross either edge. Sample the dark
+                // backing from the half without the player model.
+                if(left && y<51) std::fill_n(line,span,*std::min_element(src,src+126));
+                std::copy_n(src,W,line+left);
+            }
+        }
         overlay(fg+126,W,130,H,left+126,0,130,H,0,out,span);
-        overlay(nds_gpu2d_framebuffer(1)+69*W+8,W,116,113,center-36,126,72,65,0,out,span);
+        overlay(native+69*W+8,W,116,113,center-36,126,72,65,0,out,span);
     }
 
     // Sample the status LCD before downsampling. A one-source-pixel
@@ -338,7 +412,7 @@ class SingleScreen {
     // ZoneMap_UpdateView stores the character's LCD-relative Q12 position
     // in the same subtask as the map camera. Validate its node backpointer.
     int mapPlayerX=0,mapPlayerY=0;
-    void mapHud(const uint32_t* backdrop,int pitch,int span) {
+    void mapHud(const uint32_t* backdrop,int pitch,int span,bool leaving=false) {
         const auto hud=nds_gpu2d_sonic_world_map_hud();
         mapWidth=mapSpan=span;
         auto* out=mapCanvas.data();
@@ -361,7 +435,8 @@ class SingleScreen {
         const int margin=(span-W)/2;
         // Leave the right side for the card and guide. Keep authored
         // conversation portraits entirely inside the viewport.
-        const int anchor=scene==SonicScene::ZoneMap ? std::min(margin,span-356) : margin;
+        const bool navigating=leaving || scene==SonicScene::ZoneMap;
+        const int anchor=navigating ? std::min(margin,span-356) : margin;
         const int left=std::clamp(cameraX-anchor,0,648-span);
         mapX=landscape?cameraX-left:margin;
         mapY=landscape?std::clamp(cameraY,0,240-H):24;
@@ -399,7 +474,7 @@ class SingleScreen {
             for(int x=0;x<span;++x)
                 if((row[x]>>24)==0xfd) row[x]|=0xff000000u;
         }
-        if(scene==SonicScene::ZoneMap) {
+        if(navigating) {
             lastMapSpan=span;
             mapUnderlay.assign(out,out+span*mapRows);
             if(corner) {
@@ -528,10 +603,8 @@ public:
     int touch(int keys) const {
         if(!(keys&(1<<28))) return keys;
         int x=(keys>>12)&255,y=(keys>>20)&255;
-        if(scene==SonicScene::SpecialStagePlay && mapWidth>W) {
-            x=std::clamp(x*mapWidth/W-(mapWidth-W)/2,0,W-1);
-            return (keys&~(255<<12))|(x<<12);
-        }
+        // Display.touch already normalizes 192-row canvases to their
+        // central 256 columns. Only expanded menu grids need inversion.
         if(mapSpan) {
             x=x*mapWidth/W;
             y=y*mapRows/H;
@@ -606,7 +679,10 @@ public:
             view.map_stats=true;
         }
         if(next!=SonicScene::CharacterSelect) fadeStep=0;
-        mapPlayerX=mapPlayerY=margins::mapInsetY=0;
+        // The new task precedes the last outgoing map scanout.
+        const bool lastMapPanel=!mode && scene==SonicScene::ZoneMap && next==SonicScene::ZoneActSelect;
+        margins::mapInsetY=0;
+        if(!lastMapPanel) mapPlayerX=mapPlayerY=0;
         if(next==SonicScene::ZoneMap && sceneWork>=0x02000000 &&
            sceneWork<0x023fe000 && sonic_arm9_word(sceneWork+0x101c)==sceneWork+4) {
             mapPlayerX=int32_t(sonic_arm9_word(sceneWork+0x199c))>>12;
@@ -640,8 +716,13 @@ public:
                                                 : 100-4*std::clamp((bossZoomRows-H)/48,0,4)) : 100;
         const bool special=automatic && (next==SonicScene::SpecialStageIntro ||
             next==SonicScene::SpecialStagePlay || next==SonicScene::SpecialStageEmeralds);
+        if(!special || !view.special_intro_art) {
+            promptDelay=0;
+            promptLayers.clear();
+        }
         const int raster=(arena || special) ? (requestedMapWidth+63)&~63 : W;
-        if(nds_gpu3d_output_width()!=raster && !nds_gpu3d_resize_output(raster))
+        const bool resizing=nds_gpu3d_output_width()!=raster;
+        if(resizing && !nds_gpu3d_resize_output(raster))
             requestedMapWidth=W;
         const bool turtle=automatic && view.boss_panel &&
             (sonic_arm9_word(0x022c457c)&65535)==0x0201 && !(sonic_arm9_word(0x022c4560)&255);
@@ -664,7 +745,7 @@ public:
         if(automatic && next==SonicScene::Options) lcd=1;
         const bool mapScene=next==SonicScene::ZoneMap || next==SonicScene::ZoneDialog ||
                             next==SonicScene::ZonePause;
-        if(!mapScene) { lastMapSpan=0; mapCardReady=false; mapUnderlay.clear(); }
+        if(!mapScene && !lastMapPanel) { lastMapSpan=0; mapCardReady=false; mapUnderlay.clear(); }
         auto panorama=NdsSonicPanorama::None;
         if(automatic && lcd>=0) {
             if(special && requestedMapWidth>W)
@@ -699,8 +780,32 @@ public:
             scene=next;
             previous=lcd;
         }
-        if(!automatic || lcd<0 || scene==SonicScene::Gameplay || lastActPanel) return nullptr;
+        if(!automatic || lcd<0 || scene==SonicScene::Gameplay) return nullptr;
         auto top=nds_gpu2d_framebuffer(0), bottom=nds_gpu2d_framebuffer(1);
+        if(lastMapPanel && lastMapSpan) {
+            uint16_t published=0;
+            const auto* backdrop=nds_gpu2d_sonic_panorama(lcd,NdsSonicPanorama::WorldMap,&published);
+            if(backdrop && published==lastMapSpan) {
+                mapHud(backdrop,published,lastMapSpan,true);
+                return nullptr;
+            }
+        }
+        if(scene==SonicScene::ZoneActSelect || lastActPanel) {
+            if(wide>W) {
+                // The native selection panel remains the touch grid. Extend
+                // its striped backdrop into the display margins during fades.
+                const auto* src=lcd?bottom:top;
+                const int left=(wide-W)/2;
+                for(int y=0;y<H;++y) {
+                    const auto* pixels=src+y*W;
+                    auto* row=mapCanvas.data()+y*wide;
+                    std::fill_n(row,wide,pixels[0]);
+                    std::copy_n(pixels,W,row+left);
+                }
+                mapWidth=wide;
+            }
+            return nullptr;
+        }
         // After the world reaches black, the LCDs can still hold a dim
         // previous-life HUD. Keep black only until fresh loading art arrives.
         if(fadedOut) {
@@ -717,7 +822,7 @@ public:
             const auto* backdrop=wide>W?nds_gpu2d_sonic_panorama(lcd,panorama,&published):nullptr;
             if(published!=wide) backdrop=nullptr;
             const auto* fg=view.special_intro_art?nds_gpu2d_menu_foreground():nullptr;
-            if(fg) specialIntro(top,fg,backdrop,wide);
+            if(fg) specialIntro(top,fg,backdrop,wide,bottom,resizing && nds_gpu3d_output_width()==raster);
             else {
                 mapWidth=wide;
                 auto* out=mapCanvas.data();
@@ -771,10 +876,17 @@ public:
                 return nullptr;
             }
         }
-        if(wide>W && (scene==SonicScene::PublisherSplash || scene==SonicScene::OpeningAnimation)) {
+        // The opening uses the bottom LCD for both portraits and models.
+        // At native width the generic menu overlay would replace the
+        // portraits with the top LCD's animated logo.
+        if(scene==SonicScene::OpeningAnimation) {
+            if(wide==W) return bottom;
+            mapWidth=wide;
+            openingFrame(bottom,mapCanvas.data(),wide);
+            return nullptr;
+        }
+        if(wide>W && scene==SonicScene::PublisherSplash) {
             const auto* src=lcd?bottom:top;
-            // Flat logo surrounds stay exact. When the movie reaches an edge,
-            // soften its colour into the margin without repeating characters.
             mapWidth=wide;
             const int left=(wide-W)/2;
             for(int y=0;y<H;++y) {
@@ -787,9 +899,9 @@ public:
                     }
                     return 0xff000000u | (r/32) | ((g/32)<<8) | ((b/32)<<16);
                 };
-                std::fill_n(row,left,surround(0));
+                if(left) std::fill_n(row,left,surround(0));
                 std::copy_n(src+y*W,W,row+left);
-                std::fill_n(row+left+W,wide-W-left,surround(W-1));
+                if(left+W<wide) std::fill_n(row+left+W,wide-W-left,surround(W-1));
             }
             return nullptr;
         }

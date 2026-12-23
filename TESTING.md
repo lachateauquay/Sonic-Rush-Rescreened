@@ -1,6 +1,6 @@
 # Build, run and test a fork
 
-## ROM picker candidates
+## Precompiled ROM picker packages
 
 The precompiled Windows and Android candidates use the public source and a local maintainer build. Players select their own USA revision 0 cartridge dump on first launch. Both apps render with locally extracted artwork. Players can set up and play offline without a compiler. The launcher icon uses the joined-screen mark from the public README banner.
 
@@ -17,6 +17,22 @@ python recomp/package_picker.py android arm64-v8a --keystore path/to/maintained-
 ```
 
 Outputs are under `build/recomp/rom-picker`. Use `x86_64` for a native x86 Android emulator. Add `--test-install` for a separate Android application and storage directory. The normal package ID is the same as the v0.9.1 public builder output. Updating a builder-generated APK in place requires its original signing key. The separate test package leaves that installation available.
+
+For experimental ARMv7, run the CPython cross-build in Ubuntu or WSL with the Linux Android NDK r29. Pass a dedicated output directory. Use the same release signing key for both APKs.
+
+```bash
+bash recomp/build_armv7_python.sh /path/to/android-ndk-r29 /path/to/work
+```
+
+```powershell
+./recomp/configure.ps1 -Abi armeabi-v7a
+ninja -C build/recomp/armeabi-v7a -j 8 nds_runner
+python recomp/package_picker.py android armeabi-v7a --keystore path/to/maintained-key.jks --armv7-python path/to/work/python-3.14.2-armv7a-linux-android.tar.gz
+python recomp/audit_picker.py windows arm64-v8a armeabi-v7a
+python -m unittest recomp.desktop.test_mouse
+```
+
+The package audit checks the exact Windows payload and Android entry lists, native APK ABIs and the files inside the artwork extractor archives. Use `apksigner verify --print-certs` to check that the APKs are signed with the same maintained certificate.
 
 On Windows put the EXE in a writable folder. Try a wrong ROM and cancel the picker, then select the correct ROM. Verify that a cold relaunch reuses the imported copy and that replacing the EXE preserves `rush.sav`. Android explains the required ROM before its **Choose file** button opens the system Files picker. Test invalid input, first-run artwork extraction, cold launch with no picker and upgrade recovery when the artwork cache is missing. Inspect the APK entries and the Windows payload for a ROM, ROM-derived artwork, save or signing key before uploading binaries.
 

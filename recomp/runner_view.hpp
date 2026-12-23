@@ -64,22 +64,84 @@ static bool cartProjection(unsigned* r,unsigned work) {
     }
     return true;
 }
-// USA Hand2d at rest. The renderer reprojects the native 3D plane from
-// Sonic's integer screen position. Give the fixed model the same fractional
-// phase before Camera_WorldToScreen truncates both inputs. Neither the task
-// position nor the moving hand and its rider are changed.
+static struct CraneFrustum {
+    bool pending=false;
+    int x=0,y=0;
+} craneFrustum;
+
+static int modelCameraOrigin(unsigned axis) {
+    constexpr unsigned camera=0x0236aad8;
+    return int(sonic_arm9_word(camera+4+4*axis))+
+        int16_t(sonic_arm9_word(camera+0x14)>>(16*axis))+
+        256*int16_t(sonic_arm9_word(camera+0x18)>>(16*axis));
+}
+
+extern "C" void android_crane_frustum(const unsigned* r) {
+    if(!craneFrustum.pending) return;
+    craneFrustum.pending=false;
+    // G3i_FrustumW_'s output. StageObj_Draw3DEx restores the shared
+    // projection after the model's draw. Keep its scale and depth terms.
+    const auto matrix=sonic_arm9_word(r[13]+16);
+    if(matrix<0x02000000 || matrix>0x023fffc0 ||
+       sonic_arm9_word(matrix+44)!=0xfffff000u) return;
+    // Sample away from the integer raster boundary. Y uses thirds of a
+    // matrix unit, so exact integer screen translations can otherwise
+    // alternate on either side of one scanline as the camera moves.
+    const int y=(craneFrustum.y-96)*128+32;
+    bus_device_write32(9,matrix+32,(128-craneFrustum.x)*32+8);
+    bus_device_write32(9,matrix+36,(y+(y<0?-1:1))/3);
+}
+
+// Match the fractional phase used to place the 3D plane in the expanded
+// view. Only the coordinates passed to this draw are adjusted.
 extern "C" void android_hand_projection(unsigned* r) {
+    craneFrustum.pending=false;
     if(!margins::active) return;
     // The USA task stack can be in DTCM at 0x027e0000.
     if(r[13]<0x02000000 || r[13]>0x03003ffc) return;
     const auto work=sonic_arm9_word(r[13]);
-    if(cartProjection(r,work) || r[2] || (r[0]&255u) || (r[1]&255u)) return;
-    if(work<0x02000000 || work>0x023ffdf8 || sonic_arm9_word(work+0x68)!=0x0230b6a0 ||
+    if(cartProjection(r,work) || r[2] || work<0x02000000 || work>0x023ffdf8) return;
+    if(margins::integerStageCamera(sonic_arm9_word(0x022c457c))) {
+        const auto flags=sonic_arm9_word(work+0x5c);
+        const auto player=sonic_arm9_word(0x0236ac60);
+        if(work==player) {
+            // Keep the player model and the recorded projection on the
+            // same integer origin, even if its task runs after the crane.
+            if(!(flags&0x2080) && (sonic_arm9_word(0x022c4ef0)&4) &&
+               sonic_arm9_word(0x0207cf80)==0x01000100)
+                for(unsigned axis=0;axis<2;++axis)
+                    r[axis]=(r[axis]&~255u)|(modelCameraOrigin(axis)&255u);
+            return;
+        }
+        if((flags&0x2280)==0x200) {
+            const auto draw=sonic_arm9_word(work+0x70);
+            const auto entry=sonic_arm9_word(work+0x1e0);
+            if(draw==0x02305914 || draw==0x02305450 ||
+               (entry>=0x02000000 && entry<=0x023ffff4 && (sonic_arm9_word(entry)>>16)==0xa8)) {
+                if(!(sonic_arm9_word(0x022c4ef0)&4) ||
+                   sonic_arm9_word(0x0207cf80)!=0x01000100) return;
+                const auto offset=sonic_arm9_word(work+4);
+                const auto shake=sonic_arm9_word(0x022c4eec);
+                int screen[2];
+                for(unsigned axis=0;axis<2;++axis)
+                    screen[axis]=(int(r[axis])>>8)-(modelCameraOrigin(axis)>>8)+
+                        int8_t(offset>>(16+8*axis))+
+                        ((flags&0x4000)?0:(axis?-1:1)*int8_t(shake>>(8*axis)));
+                // The DS frustum rounds two divisions while panning the
+                // centered model. Set its center from the integer world
+                // projection so the pole, beam and hook stay aligned.
+                craneFrustum={true,screen[0],screen[1]};
+                return;
+            }
+        }
+    }
+    if((r[0]&255u) || (r[1]&255u) || sonic_arm9_word(work+0x68)!=0x0230b6a0 ||
        (sonic_arm9_word(work+0x1f4)&1) || sonic_arm9_word(work+0x204)) return;
     const auto& pose=margins::submittedPlayer;
-    if(!pose.valid || pose.clock!=sonic_arm9_word(0x022c4580)) return;
-    for(unsigned axis=0;axis<2;++axis)
-        r[axis]=(r[axis]&~255u)|(pose.position[axis]&255u);
+    if(pose.valid && pose.clock==sonic_arm9_word(0x022c4580)) {
+        for(unsigned axis=0;axis<2;++axis)
+            r[axis]=(r[axis]&~255u)|(pose.position[axis]&255u);
+    }
 }
 static uint32_t transformWork;
 extern "C" void android_transform_camera(unsigned* regs) {

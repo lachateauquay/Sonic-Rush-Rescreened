@@ -14,8 +14,10 @@ struct Layout {
         ch=int(rows*scale+.5f);
         // The opening rounds twice, first to world columns and then to
         // the eased height. Allow up to one texel of accumulated error.
-        // 192-row menu planes round to even columns for a centered logo.
-        const float tolerance=menu ? (rows==192 ? 1.5f : .5f) : 1.f;
+        // The 192-row intro rounds to even columns. The 288-row root
+        // menu scales that same width by 3/2, including its rounding error.
+        const bool openingGrid=menu && (rows==192 || rows==288);
+        const float tolerance=openingGrid ? rows/128.f : menu ? .5f : 1.f;
         if(std::abs(cols-float(w)*rows/h)<=tolerance) { cw=w; ch=h; }
         cell=menu && scale<3.75f?2.f:1.f;
     }

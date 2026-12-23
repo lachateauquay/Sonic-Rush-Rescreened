@@ -46,11 +46,18 @@ def patch_banks(directory):
     # presentation coordinates change. Keep the cell observer read-only.
     entry = directory / "sonic_arm9_main_19.c"
     text = entry.read_text(encoding="utf8")
+    original = text
     marker = "    uint32_t _b_0206A0AC = g_cpu.R[13];"
     if "android_hand_projection(" not in text:
         replace(marker, """    { extern void android_hand_projection(unsigned*);
       android_hand_projection(g_cpu.R); }
 """ + marker)
+    if "android_crane_frustum(" not in text:
+        mark = "    uint32_t _cyc_0206A79C = 1u;"
+        replace(mark, """    { extern void android_crane_frustum(const unsigned*);
+      android_crane_frustum(g_cpu.R); }
+""" + mark)
+    if text != original:
         entry.write_text(text, encoding="utf8", newline="\n")
 
     # Observe the USA banks at instruction boundaries, before LCD rejection.

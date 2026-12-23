@@ -19,6 +19,7 @@ final class RomImport {
     private static final int SIZE=67108864;
     private static final String SHA256="9fb3c797f08fd69d7f52f1266d2f0ab6c37727a3b4e808910d5d5a9599b26986";
     private static final ExecutorService worker=Executors.newSingleThreadExecutor();
+    private static native boolean extractArtwork(String script,String rom,String output);
     private final Activity host;
     private final Runnable ready;
     private final File rom;
@@ -78,7 +79,7 @@ final class RomImport {
                 if(!ok && (uri!=null || !usesLocalArtwork(host))) ok=verify(uri,true);
                 if(!ok) error="Select an unmodified Sonic Rush (USA) .nds file (64 MiB). Extract ZIP archives first.";
                 else if(usesLocalArtwork(host)) prepareArtwork(status);
-            } catch(IOException | RuntimeException e) {
+            } catch(IOException | RuntimeException | UnsatisfiedLinkError e) {
                 android.util.Log.e("RushImport","Setup failed",e);
                 error="Could not read or store the ROM. Check file access and free space, then try again.";
             }
@@ -108,18 +109,9 @@ final class RomImport {
             try(InputStream in=host.getAssets().open("rom-art.zip")) {
                 Files.copy(in,script,StandardCopyOption.REPLACE_EXISTING);
             }
-            String libs=host.getApplicationInfo().nativeLibraryDir;
-            ProcessBuilder builder=new ProcessBuilder(libs+"/libartprep.so",script.toString(),
-                                                       rom.toString(),files.toString());
-            builder.environment().put("LD_LIBRARY_PATH",libs);
-            Process child=builder.redirectErrorStream(true).start();
-            try(BufferedReader out=new BufferedReader(new InputStreamReader(child.getInputStream()))) {
-                for(String line;(line=out.readLine())!=null;) android.util.Log.i("RushImport",line);
-                if(child.waitFor()!=0) throw new IOException("Artwork extraction failed");
-            } catch(InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new IOException(e);
-            } finally { child.destroy(); }
+            System.loadLibrary("artprep");
+            if(!extractArtwork(script.toString(),rom.toString(),files.toString()))
+                throw new IOException("Artwork extraction failed");
             Files.write(marker,version);
         } finally { Files.deleteIfExists(script); }
     }

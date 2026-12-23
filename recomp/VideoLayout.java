@@ -29,6 +29,13 @@ final class VideoLayout {
         return -(MENU_FLAG|(rows<<10)|columns);
     }
 
+    static boolean fillsMenuSurface(int columns,int rows,int width,int height) {
+        // Both opening and root menu widths start on the even 192-row grid.
+        // Scale its maximum 1.5-column rounding error with the canvas height.
+        return (rows==192 || rows==288) &&
+            Math.abs((long)columns*height-(long)width*rows)*128L<=(long)rows*height;
+    }
+
     static int worldBase(int[] pixels) {
         return pixels.length-WORLD_LIMIT*MAX_WORLD_ROWS;
     }

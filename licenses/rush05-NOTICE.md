@@ -14,7 +14,7 @@ The original source and build tooling in this repository, including project addi
 | [SDL3](https://github.com/libsdl-org/SDL) and [toml++](https://github.com/marzer/tomlplusplus) | SDL3 uses the **zlib** license and toml++ uses **MIT**. Obtain them separately. |
 | [Tekkra-Pi/rushrecomp at 3068839](https://github.com/Tekkra-Pi/rushrecomp/tree/3068839d2291b019d7728100f6305765de1972f8) | Independently supplied ARM7 and ARM9 analysis configs. The pinned repository does not show a license grant for copying those files into this project, so neither its configs nor its patch are distributed here. Its report of an unaligned ARM root motivated the alignment check implemented in our build script. |
 
-The [MIT notices](./) retain upstream authorship for the patch context. The public project license does not relicense the separate compiler, dependencies, or their files. A native runner that links the vendored melonDS code is subject to the GPL's rules for combined works. This repository provides a local build instead of a binary distribution.
+The [MIT notices](./) retain upstream authorship for the patch context. The public project license does not relicense the separate compiler, dependencies, or their files. A native runner that links the vendored melonDS code is subject to the GPL's rules for combined works. The builder generates the game code locally.
 
 ## Game and artwork
 

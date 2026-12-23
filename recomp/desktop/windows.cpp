@@ -1,3 +1,13 @@
+// Touch and pen use the Windows pointer API.
+#if !defined(_WIN32_WINNT) || _WIN32_WINNT < 0x0602
+#undef _WIN32_WINNT
+#define _WIN32_WINNT 0x0602
+#endif
+#if !defined(WINVER) || WINVER < 0x0602
+#undef WINVER
+#define WINVER 0x0602
+#endif
+
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -20,6 +30,7 @@
 #include "sound.hpp"
 #include "modern.hpp"
 #include "options.hpp"
+#include "mouse.hpp"
 
 // The desktop GL host finishes same-frame readback inside gpu3d.cpp.
 void android_finish_scanout() {}
@@ -51,6 +62,12 @@ void cycleZoom() {
 }
 bool quit=false, paced=false;
 HWND window;
+desktop::SpecialMouse specialMouse;
+UINT32 specialPointer=0;
+void cancelSpecialContact() {
+    specialPointer=0;
+    specialMouse.cancel();
+}
 std::vector<uint16_t> replay;
 int clientWidth=1280, clientHeight=800;
 unsigned replayTick=0;
@@ -95,6 +112,67 @@ LRESULT CALLBACK messages(HWND h, UINT msg, WPARAM key, LPARAM data) {
         if(key==VK_F3) framing=(framing+1)%3;
         if(key==VK_F4) cycleZoom();
         if(key==VK_ESCAPE) quit=true;
+    }
+    auto resizePointer=[h]() {
+        RECT rect{};
+        GetClientRect(h,&rect);
+        specialMouse.resizeClient(rect.right,rect.bottom);
+    };
+    if(msg==WM_POINTERCAPTURECHANGED) {
+        if(GET_POINTERID_WPARAM(key)==specialPointer) cancelSpecialContact();
+        return 0;
+    }
+    if(msg==WM_POINTERDOWN || msg==WM_POINTERUPDATE || msg==WM_POINTERUP) {
+        const UINT32 id=GET_POINTERID_WPARAM(key);
+        POINTER_INFO pointer{};
+        if(!GetPointerInfo(id,&pointer)) {
+            if(id==specialPointer && msg==WM_POINTERUP) cancelSpecialContact();
+            return DefWindowProcW(h,msg,key,data);
+        }
+        if(pointer.pointerType!=PT_TOUCH && pointer.pointerType!=PT_PEN)
+            return DefWindowProcW(h,msg,key,data);
+        if(pointer.pointerFlags&POINTER_FLAG_CANCELED) {
+            if(id==specialPointer) cancelSpecialContact();
+            return 0;
+        }
+        POINT pt=pointer.ptPixelLocation;
+        if(!ScreenToClient(h,&pt)) return 0;
+        if(msg==WM_POINTERDOWN) {
+            if((pointer.pointerFlags&POINTER_FLAG_INCONTACT) && !specialPointer && !specialMouse.holding()) {
+                resizePointer();
+                if(specialMouse.onDown(pt.x,pt.y)) specialPointer=id;
+            }
+        } else if(id==specialPointer) {
+            if(msg==WM_POINTERUP) {
+                specialPointer=0;
+                specialMouse.onUp(pt.x,pt.y);
+            } else if(pointer.pointerFlags&POINTER_FLAG_INCONTACT) {
+                specialMouse.onMove(pt.x,pt.y);
+            } else cancelSpecialContact();
+        }
+        // Touch and pen get implicit pointer capture until contact ends.
+        // A second contact and pen hover do not move the DS stylus.
+        return 0;
+    }
+    if(msg==WM_LBUTTONDOWN || msg==WM_MOUSEMOVE || msg==WM_LBUTTONUP) {
+        // Windows may also promote a touch or pen packet to a legacy mouse
+        // message. Keep a single stylus owner and avoid duplicate taps.
+        constexpr ULONG_PTR penOrTouch=0xff515700u;
+        if(specialPointer || (ULONG_PTR(GetMessageExtraInfo())&0xffffff00u)==penOrTouch) return 0;
+        const int x=int(int16_t(data&0xffff)),y=int(int16_t((uint32_t(data)>>16)&0xffff));
+        if(msg==WM_LBUTTONDOWN) {
+            resizePointer();
+            if(specialMouse.onDown(x,y)) SetCapture(h);
+        } else if(msg==WM_MOUSEMOVE) {
+            specialMouse.onMove(x,y);
+        } else if(specialMouse.onUp(x,y) && GetCapture()==h) ReleaseCapture();
+        return 0;
+    }
+    if(msg==WM_CAPTURECHANGED || msg==WM_KILLFOCUS || msg==WM_CANCELMODE ||
+       (msg==WM_ACTIVATEAPP && !key)) {
+        if(msg!=WM_CAPTURECHANGED || (!specialPointer && specialMouse.holding()))
+            cancelSpecialContact();
+        return 0;
     }
     return DefWindowProcW(h,msg,key,data);
 }
@@ -331,6 +409,8 @@ int android_frontend() {
     HANDLE timer=CreateWaitableTimerExW(nullptr,nullptr,2,TIMER_ALL_ACCESS);
     const bool captureIntro=!replay.empty() && !paced && getenv("RUSH_INTRO_CAPTURE");
     const bool captureResults=!replay.empty() && !paced && getenv("RUSH_RESULTS_CAPTURE");
+    const bool interactiveMouse=!menuProbe && replay.empty();
+    bool leaving=false;
     unsigned resultsStart=0;
     auto deadline=Clock::now();
     for(unsigned i=0;!quit;) {
@@ -368,6 +448,19 @@ int android_frontend() {
         nds_set_key_mask(~keys&4095);
         if(view->current()==SonicScene::SpecialStageIntro && (keys&1))
             keys|=(1<<28)|(128<<12)|(96<<20);
+        if(interactiveMouse) {
+            const auto scene=view->current();
+            const bool specialNow=!options.visible && !leaving &&
+                (scene==SonicScene::SpecialStageIntro ||
+                 (scene==SonicScene::SpecialStagePlay && !stage_pause_active()));
+            if(!specialNow) {
+                cancelSpecialContact();
+                if(GetCapture()==window) ReleaseCapture();
+            } else {
+                specialMouse.resizeClient(w,h);
+                keys=specialMouse.poll(keys);
+            }
+        }
         keys=view->touch(keys);
         nds_set_touch((keys>>12)&255,(keys>>20)&255,keys&(1<<28));
         constexpr uint64_t period=2130ull*263;
@@ -435,7 +528,7 @@ int android_frontend() {
         }
         int exitTick=-1;
         int option=options.ready && scene==SonicScene::Options && lcd==1 ? displayOption(false,&exitTick):0;
-        bool leaving=exitPage.draw(exitTick,options.visible?options.columns:0,options.height,
+        leaving=exitPage.draw(exitTick,options.visible?options.columns:0,options.height,
             [&](uint32_t* dst,int n){std::copy_n(options.canvas.data(),n,dst);});
         if(options.draw(option,w,h,lcdMode,framing,zoom,bossZoom)) {
             menu=true;
@@ -466,6 +559,13 @@ int android_frontend() {
         if(menuProbe && i+1==script.size()) break;
         // The card is on the same DS pixel grid as the world it reveals.
         menu=menu && !ready;
+        if(interactiveMouse) {
+            const bool specialTouch=!options.visible && !leaving &&
+                (scene==SonicScene::SpecialStageIntro ||
+                 (scene==SonicScene::SpecialStagePlay && !stage_pause_active()));
+            specialMouse.setView(specialTouch,scene==SonicScene::SpecialStageIntro,width,height,w,h,menu);
+            if(!specialTouch) specialPointer=0;
+        }
         bool probe=!paced && expanded && replayTick==120;
         if(modern && !modern->draw(pixels,width,height,w,h,menu,lcdMode,probe)) {
             fprintf(stderr,"GPU draw failed: %s\\n",SDL_GetError());

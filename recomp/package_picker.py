@@ -26,6 +26,8 @@ ANDROID_PY = {
     "x86_64": ("x86_64", "622415c0e241fc75bf32ee87f3e0b4fd96044a372c156021191a76e651c1bef4"),
 }
 MODULES = set("_struct _sha1 _sha2 _sha3 _md5 _blake2 math _random _bisect binascii zlib".split())
+ANDROID_TARGETS = {"arm64-v8a": "aarch64", "armeabi-v7a": "armv7a", "x86_64": "x86_64"}
+NOTICES = [Path("LICENSE"), Path("NOTICE.md"), *sorted(Path("licenses").glob("*.*"))]
 
 
 def scripts(archive, prefix="", windows=False):
@@ -55,8 +57,8 @@ def windows(play):
         for name in ("game.toml", "SDL3.dll", "SDL3-LICENSE.txt"):
             archive.write(play/name,name)
         archive.write(play/"SonicRushRescreened.exe","RushRuntime.exe")
-        for name in ("LICENSE", "NOTICE.md"):
-            archive.write(name)
+        for notice in NOTICES:
+            archive.write(notice, notice.as_posix())
         scripts(archive,"scripts/",windows=True)
     fingerprint = OUT/"windows-runtime-id"
     with payload.open("rb") as stream:
@@ -71,10 +73,13 @@ def windows(play):
         f"/out:{OUT/'SonicRushRescreened.exe'}",Path("recomp/windows/RomPicker.cs").resolve())
 
 
-def android_python(stage, abi):
-    arch, expected = ANDROID_PY[abi]
-    python = download(BUILD/"python-android", arch,
-                      f"https://www.python.org/ftp/python/3.14.2/python-3.14.2-{arch}-linux-android.tar.gz",expected)
+def android_python(stage, abi, armv7_python):
+    if abi == "armeabi-v7a":
+        python = armv7_python
+    else:
+        arch, expected = ANDROID_PY[abi]
+        python = download(BUILD/"python-android", arch,
+                          f"https://www.python.org/ftp/python/3.14.2/python-3.14.2-{arch}-linux-android.tar.gz",expected)
     libs = stage/"lib"/abi
     libs.mkdir(parents=True,exist_ok=True)
     stdlib = "encodings collections importlib re pathlib string compression".split()
@@ -101,7 +106,7 @@ def android_python(stage, abi):
     return libs
 
 
-def android(abi, config, keystore, test_install=False):
+def android(abi, config, keystore, test_install=False, armv7_python=None):
     sdk = Path(os.environ["ANDROID_HOME"])
     tools = sdk/"build-tools/35.0.0"
     ndk = sdk/"ndk/29.0.14206865/toolchains/llvm/prebuilt/windows-x86_64/bin"
@@ -112,15 +117,17 @@ def android(abi, config, keystore, test_install=False):
     assets.mkdir(parents=True,exist_ok=True)
     classes.mkdir(exist_ok=True)
     (assets/"game.toml").write_bytes(config.read_bytes())
-    for name in ("LICENSE","NOTICE.md"):
-        (assets/name).write_bytes(Path(name).read_bytes())
-    libs = android_python(stage,abi)
+    for notice in NOTICES:
+        destination = assets/notice
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(notice.read_bytes())
+    libs = android_python(stage,abi,armv7_python)
     with (assets/"rom-art.zip").open("rb") as stream:
         (assets/"rom-art-version").write_text(hashlib.file_digest(stream,"sha256").hexdigest(),encoding="ascii")
-    arch = ANDROID_PY[abi][0]
-    run(ndk/"clang.exe",f"--target={arch}-linux-android29","-O2",
+    arch = ANDROID_TARGETS[abi]
+    run(ndk/"clang.exe",f"--target={arch}-linux-android29","-O2","-shared","-fPIC",
         "-I"+str(stage/"include/python3.14"),"recomp/art_worker.c",
-        "-L"+str(libs),"-lpython3.14","-ldl","-Wl,-z,max-page-size=16384",
+        "-L"+str(libs),"-lpython3.14","-ldl","-llog","-Wl,-z,max-page-size=16384",
         "-o",libs/"libartprep.so")
     run(ndk/"llvm-strip.exe","-o",libs/"libnds_runner.so",BUILD/abi/"libnds_runner.so")
     run("javac","-encoding","UTF-8","-source","8","-target","8","-classpath",android_jar,
@@ -146,7 +153,8 @@ def android(abi, config, keystore, test_install=False):
     raw = stage/"raw.apk"
     aligned = stage/"aligned.apk"
     apk = OUT/f"SonicRushRescreened-{stage.name}.apk"
-    run(tools/"aapt2.exe","link","--manifest",manifest,"-I",android_jar,"-o",raw,resources)
+    run(tools/"aapt2.exe","link","--manifest",manifest,"-I",android_jar,
+        "--version-code","902","--version-name","0.9.2-beta","-o",raw,resources)
     run("jar","uf",raw,"-C",stage,"classes.dex","-C",stage,"assets","-C",stage,"lib")
     run(tools/"zipalign.exe","-f","-P","16","4",raw,aligned)
     password = ["--ks-pass","env:RESCREENED_KEYSTORE_PASSWORD"] if "RESCREENED_KEYSTORE_PASSWORD" in os.environ else []
@@ -155,8 +163,8 @@ def android(abi, config, keystore, test_install=False):
     with ZipFile(apk) as archive:
         expected_libs = {f"lib/{abi}/lib{name}.so" for name in
                          {"artprep","nds_runner","python3.14",*("py"+m for m in MODULES)}}
-        expected_assets = {f"assets/{name}" for name in
-                           ("game.toml","rom-art.zip","rom-art-version","LICENSE","NOTICE.md")}
+        expected_assets = {"assets/game.toml", "assets/rom-art.zip", "assets/rom-art-version"}
+        expected_assets.update(f"assets/{notice.as_posix()}" for notice in NOTICES)
         names = archive.namelist()
         if len(names)!=len(set(names)) or {n for n in names if n.startswith("assets/") and not n.endswith("/")}!=expected_assets:
             raise ValueError("Unexpected APK assets")
@@ -171,7 +179,8 @@ if __name__=="__main__":
     win=command.add_parser("windows")
     win.add_argument("runtime",type=Path)
     apk=command.add_parser("android")
-    apk.add_argument("abi",choices=ANDROID_PY)
+    apk.add_argument("abi",choices=ANDROID_TARGETS)
+    apk.add_argument("--armv7-python",type=Path,help="Runtime archive from build_armv7_python.sh")
     apk.add_argument("--config",type=Path,default=Path("../rush05-review/config/game.toml"))
     apk.add_argument("--keystore",required=True,type=Path)
     apk.add_argument("--test-install",action="store_true",help="Use a separate app ID and save directory")
@@ -180,4 +189,6 @@ if __name__=="__main__":
     if args.target=="windows":
         windows(args.runtime)
     else:
-        android(args.abi,args.config,args.keystore,args.test_install)
+        if args.abi == "armeabi-v7a" and not args.armv7_python:
+            apk.error("armeabi-v7a needs --armv7-python")
+        android(args.abi,args.config,args.keystore,args.test_install,args.armv7_python)

@@ -333,6 +333,7 @@ static void capture_player_projection(const uint32_t* r) {
     auto& pose=margins::submittedPlayer;
     pose.valid=true;
     pose.clock=cell_read<uint32_t>(0x022c4580);
+    const bool integerOrigin=!r[2] && margins::integerStageCamera(cell_read<uint8_t>(0x022c457c));
     for(int axis=0;axis<2;++axis) {
         const int view=cell_read<int32_t>(camera+4+4*axis)+
             cell_read<int16_t>(camera+0x14+2*axis)+256*cell_read<int16_t>(camera+0x18+2*axis);
@@ -342,7 +343,8 @@ static void capture_player_projection(const uint32_t* r) {
             0 : (axis?-1:1)*cell_read<int8_t>(0x022c4eec+axis);
         pose.camera[axis]=view>>8;
         pose.position[axis]=int32_t(r[axis]);
-        const int local=(pose.position[axis]-view)>>8;
+        const int local=integerOrigin ?
+            (pose.position[axis]>>8)-(view>>8) : (pose.position[axis]-view)>>8;
         pose.origin[axis]=(pose.position[axis]>>8)-local-shake;
         pose.screen[axis]=local+shake+cell_read<int8_t>(player+6+axis);
     }

@@ -28,6 +28,7 @@ inline bool tracePlayer() {
     return enabled;
 }
 inline bool active=false, returningVine=false, replacementCenter=false;
+inline bool integerStageCamera(unsigned stage) { return active && (stage&255)==4; }
 // USA gmk_rope_c uses opaque, two-sided quads with a 256x32 indexed
 // texture. Ignore the dynamic VRAM address and palette slot.
 inline bool returnedRopeMaterial(uint32_t attr,uint32_t texture) {

@@ -24,14 +24,16 @@ static void capture_map_clouds(SonicWorldMap& map,uint32_t work,Read read) {
         const auto size=read(entry+8);
         cloud.w=size&65535;
         cloud.h=size>>16;
-        if(cloud.w>136 || cloud.h>64 || read(entry)>648 || read(entry+4)>240) continue;
+        const auto x=int32_t(read(entry)),y=int32_t(read(entry+4));
+        if(cloud.w>136 || cloud.h>64 || x < -cloud.w-6 || x>654 ||
+           y < -cloud.h || y>240) continue;
         // Match the guest's four 60-tick phases and Q12 EaseInterp.
         const int phase=(counter-1+i*240/7)%240;
         const int t=(phase/60&1)?59-phase%60:phase%60;
         const int r=(t*4096+30)/60;
         const int offset=6*(2*r-((r*r+2048)>>12))>>12;
-        cloud.x=int(read(entry))+(phase<120?offset:-offset);
-        cloud.y=read(entry+4);
+        cloud.x=x+(phase<120?offset:-offset);
+        cloud.y=y;
         const auto origin=read(frame+12);
         const auto palette=read(sprite+0x44)&15;
         const auto base=read(sprite+52)-read(0x02072c70);
@@ -168,7 +170,7 @@ static void capture_map_landscape(const LineJob& job,const uint32_t* native) {
             tile+=(cell[3]+(1<<shift)-1)>>shift;
         }
         Pixel line[136];
-        for(int y=0;y<cloud.h && cloud.y+y<240;++y) {
+        for(int y=std::max(0,-cloud.y);y<cloud.h && cloud.y+y<240;++y) {
             render_obj_line(u,0,y,line,cloud.w,reinterpret_cast<const uint8_t*>(cloud.cells.data()),
                             job.palette[0],*job.vram[0],nullptr,false,-1,0,256,cloud.count);
             for(int x=std::max(0,-cloud.x);x<cloud.w && cloud.x+x<648;++x) {

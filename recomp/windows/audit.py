@@ -24,7 +24,8 @@ def audit():
     repo_only = {"assets/sonic-rush-rescreened-banner.svg", "recomp/art_worker.c",
                  "recomp/package_picker.py", "recomp/runtime_art.py",
                  "recomp/test_runtime_art.py", "recomp/windows/RomPicker.cs",
-                 "recomp/public_icon.py", "assets/sonic-rush-rescreened-icon.svg",
+                 "recomp/public_icon.py", "recomp/audit_picker.py", "recomp/build_armv7_python.sh",
+                 "assets/sonic-rush-rescreened-icon.svg",
                  "assets/sonic-rush-rescreened-icon.png"}
     if Path(".git").exists():
         files = set(subprocess.check_output(["git", "ls-files"], text=True).splitlines())

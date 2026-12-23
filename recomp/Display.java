@@ -241,9 +241,7 @@ final class Display extends GLSurfaceView implements GLSurfaceView.Renderer {
             if(zoom>0 && zoom*256<=width && zoom*180<=height) scale=zoom;
         }
         int w=Math.round(columns*scale), h=Math.round(lines*scale);
-        // The boot plane rounds to even columns. Absorb the fractional
-        // texel at presentation rather than leaving a narrow black seam.
-        if(map && lines==192 && Math.abs(columns*height-width*lines)<=1.5f*height) {
+        if(map && !dialogue(shown) && fillsMenuSurface(columns,lines,width,height)) {
             w=width;
             h=height;
         }

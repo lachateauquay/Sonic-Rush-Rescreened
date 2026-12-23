@@ -33,3 +33,4 @@
 **/android_shaders.inc
 **/generated/
 **/title-banks/
+!/recomp/build_armv7_python.sh

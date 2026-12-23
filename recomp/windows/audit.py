@@ -21,11 +21,15 @@ def members(z):
 
 def audit():
     expected = set(SOURCE)
+    repo_only = {"assets/sonic-rush-rescreened-banner.svg", "recomp/art_worker.c",
+                 "recomp/package_picker.py", "recomp/runtime_art.py",
+                 "recomp/test_runtime_art.py", "recomp/windows/RomPicker.cs",
+                 "recomp/public_icon.py", "assets/sonic-rush-rescreened-icon.svg",
+                 "assets/sonic-rush-rescreened-icon.png"}
     if Path(".git").exists():
         files = set(subprocess.check_output(["git", "ls-files"], text=True).splitlines())
-        repo_only = {"assets/sonic-rush-rescreened-banner.svg"}
         require(files == expected | repo_only, f"Unexpected tracked file set {files ^ (expected | repo_only)}")
-    for name in expected:
+    for name in expected | (repo_only-{"assets/sonic-rush-rescreened-icon.png"}):
         text = Path(name).read_text(encoding="utf-8")
         require(not re.search(r"(?i)(?:[A-Z]:[\\/](?:users|documents and settings)[\\/]|/home/[a-z0-9._-]+/|-----BEGIN [A-Z ]*PRIVATE KEY-----)", text),
                 f"Private data in {name}")

@@ -1,5 +1,27 @@
 # Build, run and test a fork
 
+## ROM picker candidates
+
+The precompiled Windows and Android candidates use the public source and a local maintainer build. Players select their own USA revision 0 cartridge dump on first launch. Both apps render with locally extracted artwork. Players can set up and play offline without a compiler. The launcher icon uses the joined-screen mark from the public README banner.
+
+After generating the public host from your verified USA ROM and running `recomp/port.py`, use the normal Windows SDK and Android NDK paths. These commands assume the pinned upstream checkout sits beside this repository.
+
+```powershell
+$env:RUSH_PLAY_DIR = Join-Path $PWD 'build/recomp/desktop/picker-runtime'
+python recomp/desktop/build.py --runtime-only
+python recomp/package_picker.py windows $env:RUSH_PLAY_DIR
+
+./recomp/configure.ps1 -Abi arm64-v8a
+ninja -C build/recomp/arm64-v8a -j 8 nds_runner
+python recomp/package_picker.py android arm64-v8a --keystore path/to/maintained-key.jks
+```
+
+Outputs are under `build/recomp/rom-picker`. Use `x86_64` for a native x86 Android emulator. Add `--test-install` for a separate Android application and storage directory. The normal package ID is the same as the v0.9.1 public builder output. Updating a builder-generated APK in place requires its original signing key. The separate test package leaves that installation available.
+
+On Windows put the EXE in a writable folder. Try a wrong ROM and cancel the picker, then select the correct ROM. Verify that a cold relaunch reuses the imported copy and that replacing the EXE preserves `rush.sav`. Android explains the required ROM before its **Choose file** button opens the system Files picker. Test invalid input, first-run artwork extraction, cold launch with no picker and upgrade recovery when the artwork cache is missing. Inspect the APK entries and the Windows payload for a ROM, ROM-derived artwork, save or signing key before uploading binaries.
+
+To export an Android cartridge save, open **Files**, select **Sonic Rush Rescreened** in the side menu, then long-press **rush.sav** and choose **Copy to…**. Pick **Downloads** or another folder. The test APK has its own **Sonic Rush ROM Test** entry. Copying reads the latest completed save and leaves the active game save in place.
+
 Players can follow the [quick start](README.md). Developers build the same launcher from a clean checkout. Keep a separate folder for testing with a real ROM.
 
 ## Build the launcher without a ROM
@@ -62,7 +84,7 @@ The synthetic reader and discovery tests run without a cartridge. For a local in
 | File | SHA-256 |
 | --- | --- |
 | viewport-art.bin | 4ac227fb0575157c0d76d65a7a88cfbcee22fcd9f82af0d07d75805623c3a650 |
-| lcd-font.bin | 50875aa0e56dec49f1d2702ea9da6ff7ad2608fdd769e5282fee5a5356d3cd7c |
+| lcd-font.bin | 289ec1e3f0b3819f6b8ef5b6fadb7ade16f97352798f5dafd1cfb340c882621c |
 | desktop-bars.bin | 528a9ed3d18d2cc6801f4e21f183ef643b6cb868f4bec523c24bb480d02bfe3c |
 
 Expect 13,953 placement records, 972 combinations of act, list and type, and 328 list/type IDs. These counts include logic and triggers. They measure inventory, not visual accuracy.
@@ -79,7 +101,7 @@ Check Night Carnival Act 1 at maximum zoom-out as the swing carries the directio
 
 ## Release review
 
-Review `git status --short`, `git ls-files` and the commit author before pushing. Check all source changes and any new dependencies. Run the audit again from a clean checkout. Make the matching, complete source available at the release tag and attach only `Sonic-Rush-Rescreened-Windows.zip`. Check that the download link on the repository home page opens that release. Never upload the local build directory.
+Review `git status --short`, `git ls-files` and the commit author before pushing. Check all source changes and any new dependencies. Run the audit again from a clean checkout. Make the matching, complete source available at the release tag. For the builder release attach only `Sonic-Rush-Rescreened-Windows.zip`. For precompiled releases attach only the verified ROM-picker packages, with matching source and third-party notices. Check that the download link on the repository home page opens that release. Never upload the local build directory.
 
 ## Optional host transport
 

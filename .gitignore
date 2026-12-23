@@ -7,6 +7,10 @@
 !/NOTICE.md
 !/ARCHITECTURE.md
 !/TESTING.md
+!/assets/
+!/assets/sonic-rush-rescreened-banner.svg
+!/assets/sonic-rush-rescreened-icon.svg
+!/assets/sonic-rush-rescreened-icon.png
 !/licenses/
 !/licenses/*.md
 !/licenses/*.txt
@@ -15,6 +19,7 @@
 !/recomp/**/*.py
 !/recomp/**/*.java
 !/recomp/**/*.cpp
+!/recomp/art_worker.c
 !/recomp/**/*.cs
 !/recomp/**/*.hpp
 !/recomp/**/*.inc

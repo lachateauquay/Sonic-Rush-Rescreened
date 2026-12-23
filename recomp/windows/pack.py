@@ -15,7 +15,7 @@ licenses/rush05-NOTICE.md licenses/ndsrecomp-MIT.txt licenses/recomp-ui-MIT.txt
 recomp/windows/prepare.py recomp/windows/audit.py recomp/windows/test_builder.py
 recomp/stage_inventory.py recomp/event_rendering.csv recomp/check_object_registry.py
 recomp/check_margins.py recomp/test_cartridge.py recomp/test_animation.py recomp/test_arm_config.py
-recomp/desktop/build.py recomp/desktop/gpu_sdk.py recomp/desktop/windows.cpp
+recomp/desktop/build.py recomp/desktop/gpu_sdk.py recomp/desktop/metadata.py recomp/desktop/windows.cpp
 recomp/desktop/display.hlsl recomp/desktop/display.hpp recomp/desktop/layout.hpp
 recomp/desktop/modern.hpp recomp/desktop/options.hpp recomp/desktop/shaders.cpp
 recomp/desktop/sound.hpp recomp/desktop/controller.hpp
@@ -26,7 +26,7 @@ recomp/windows/pack.py recomp/windows/check-gui.ps1 recomp/shaders.py
 """.split()
 for suffix, stems in {
     "py": "generate port host_network test_host_network effects compute bank_hooks viewport_art banner_icon cartridge animation arm_config",
-    "java": "ControllerState Display DisplayOptions Effects FramePacing Game RomImport VideoLayout",
+    "java": "ControllerState Display DisplayOptions Effects FramePacing Game RomImport SaveDocuments VideoLayout",
     "hpp": "android_gl audio framing margins object_registry pause runner_view scenario scenery single_screen sprite_pass story_audit stretch viewport",
     "inc": "cells effects map_landscape margins world",
 }.items():

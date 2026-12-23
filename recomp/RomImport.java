@@ -31,7 +31,15 @@ final class RomImport {
     }
     void begin(Bundle state) {
         picking=state!=null && state.getBoolean("romPicker");
-        if(!picking) check(null);
+        if(!picking) {
+            if(usesLocalArtwork(host) && !rom.isFile())
+                retry("Choose your Sonic Rush USA revision 0 ROM (.nds, 64 MiB).");
+            else check(null);
+        }
+    }
+    static boolean usesLocalArtwork(Activity host) {
+        try { return java.util.Arrays.asList(host.getAssets().list("")).contains("rom-art.zip"); }
+        catch(IOException e) { throw new IllegalStateException(e); }
     }
     void save(Bundle state) { state.putBoolean("romPicker",picking); }
     private void pick() {
@@ -67,9 +75,11 @@ final class RomImport {
             String error=null;
             try {
                 boolean ok=uri==null && rom.isFile() && verify(null,false);
-                if(!ok) ok=verify(uri,true);
+                if(!ok && (uri!=null || !usesLocalArtwork(host))) ok=verify(uri,true);
                 if(!ok) error="Select an unmodified Sonic Rush (USA) .nds file (64 MiB). Extract ZIP archives first.";
+                else if(usesLocalArtwork(host)) prepareArtwork(status);
             } catch(IOException | RuntimeException e) {
+                android.util.Log.e("RushImport","Setup failed",e);
                 error="Could not read or store the ROM. Check file access and free space, then try again.";
             }
             final String message=error;
@@ -79,6 +89,39 @@ final class RomImport {
                 else retry(message);
             });
         });
+    }
+    private void prepareArtwork(TextView status) throws IOException {
+        Path files=host.getFilesDir().toPath();
+        Path marker=files.resolve("rom-art-version");
+        byte[] version=new byte[64];
+        try(DataInputStream in=new DataInputStream(host.getAssets().open("rom-art-version"))) {
+            in.readFully(version);
+        }
+        if(Files.isRegularFile(marker) && java.util.Arrays.equals(version,Files.readAllBytes(marker))
+                && Files.isRegularFile(files.resolve("viewport-art.bin"))
+                && Files.isRegularFile(files.resolve("lcd-font.bin"))
+                && Files.size(files.resolve("viewport-art.bin"))>8 && Files.size(files.resolve("lcd-font.bin"))>8)
+            return;
+        status.post(()->status.setText("Preparing artwork…"));
+        Path script=files.resolve("rom-art.zip");
+        try {
+            try(InputStream in=host.getAssets().open("rom-art.zip")) {
+                Files.copy(in,script,StandardCopyOption.REPLACE_EXISTING);
+            }
+            String libs=host.getApplicationInfo().nativeLibraryDir;
+            ProcessBuilder builder=new ProcessBuilder(libs+"/libartprep.so",script.toString(),
+                                                       rom.toString(),files.toString());
+            builder.environment().put("LD_LIBRARY_PATH",libs);
+            Process child=builder.redirectErrorStream(true).start();
+            try(BufferedReader out=new BufferedReader(new InputStreamReader(child.getInputStream()))) {
+                for(String line;(line=out.readLine())!=null;) android.util.Log.i("RushImport",line);
+                if(child.waitFor()!=0) throw new IOException("Artwork extraction failed");
+            } catch(InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IOException(e);
+            } finally { child.destroy(); }
+            Files.write(marker,version);
+        } finally { Files.deleteIfExists(script); }
     }
     private boolean verify(Uri uri,boolean install) throws IOException {
         MessageDigest digest;

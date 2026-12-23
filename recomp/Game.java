@@ -149,7 +149,9 @@ public final class Game extends Activity implements DisplayOptions.Host {
             savedLcd=getIntent().getBooleanExtra("lcdFilter",false)?1:0;
         int lcdMode=getIntent().getIntExtra(Setting.LCD.key,savedLcd);
         screen.lcdMode=lcdMode>=0 && lcdMode<Setting.LCD.count?lcdMode:0;
-        try(DataInputStream font=new DataInputStream(getAssets().open("lcd-font.bin"))) {
+        final boolean localArtwork=RomImport.usesLocalArtwork(this);
+        try(DataInputStream font=new DataInputStream(localArtwork ?
+                new FileInputStream(new File(getFilesDir(),"lcd-font.bin")) : getAssets().open("lcd-font.bin"))) {
             options.load(font);
         } catch(IOException failure) { throw new IllegalStateException(failure); }
         setContentView(screen);
@@ -173,7 +175,7 @@ public final class Game extends Activity implements DisplayOptions.Host {
         new Thread(null,()->{
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY);
             try {
-                for(String name:new String[]{"game.toml","viewport-art.bin"})
+                for(String name:localArtwork ? new String[]{"game.toml"} : new String[]{"game.toml","viewport-art.bin"})
                     try(InputStream stream=getAssets().open(name)) {
                         Files.copy(stream,new File(getFilesDir(),name).toPath(),StandardCopyOption.REPLACE_EXISTING);
                     }

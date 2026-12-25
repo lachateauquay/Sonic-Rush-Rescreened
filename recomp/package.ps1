@@ -32,7 +32,9 @@ try {
 New-Item -Force -ItemType Directory res/drawable-nodpi | Out-Null
 python "$PSScriptRoot/banner_icon.py" $Rom res/drawable-nodpi/ds_icon.png
 & "$tools/aapt2.exe" compile --dir res -o icon-res.zip
-& "$tools/aapt2.exe" link --manifest "$PSScriptRoot/AndroidManifest.xml" -I $jar  -o raw.apk icon-res.zip
+python "$PSScriptRoot/touch_art.py" touch-res/drawable-nodpi
+& "$tools/aapt2.exe" compile --dir touch-res -o touch-res.zip
+& "$tools/aapt2.exe" link --manifest "$PSScriptRoot/AndroidManifest.xml" -I $jar  --version-code 903 --version-name 0.9.3-beta -o raw.apk icon-res.zip touch-res.zip
 jar uf raw.apk assets/game.nds assets/game.toml assets/viewport-art.bin assets/lcd-font.bin classes.dex lib/$Abi/libnds_runner.so
 & "$tools/zipalign.exe" -f -P 16 4 raw.apk aligned.apk
 if (!(Test-Path "KEEP FOR UPDATES.jks")) {

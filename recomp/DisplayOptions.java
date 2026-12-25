@@ -36,6 +36,8 @@ final class DisplayOptions {
         LCD("lcdMode", LCD_NAMES.length),
         CAMERA("framing", CAMERA_NAMES.length),
         ZOOM("zoomIndex", WORLD_ROWS.length),
+        HUD_SIZE("hudSize",2),
+        PIPE_STICK("pipeStick",2),
         BOSS_ZOOM("bossZoomIndex", WORLD_ROWS.length),
         VOLUME("volume",6), STICK("stick",3), RETICLE("reticle",2);
 
@@ -54,6 +56,8 @@ final class DisplayOptions {
                 case VOLUME: return "SET THE GAME VOLUME";
                 case STICK: return "SET THE ANALOG STICK DEAD ZONE";
                 case RETICLE: return "MARK HOMING ATTACK TARGETS";
+                case HUD_SIZE: return "ONLY AT 2X ZOOM";
+                case PIPE_STICK: return value==0?"CENTRE ON STICK RELEASE":"HOLD YOUR PIPE POSITION";
                 case BOSS_ZOOM: return "SHOW MORE OF THE BOSS ARENA";
                 case ZOOM: return "HIGHER VALUES SHOW MORE TERRAIN";
                 default: throw new AssertionError(this);
@@ -65,10 +69,15 @@ final class DisplayOptions {
         }
     }
 
+    enum TouchSetting { ENABLED, OPACITY, SIZE, RESET }
+
     interface Host {
         int menuColumns(int rows);
         int value(Setting setting);
         void cycle(Setting setting, int step);
+        int touchValue(TouchSetting setting);
+        void adjustTouch(TouchSetting setting,int step);
+        void previewTouch();
     }
 
     static int worldRows(int index) { return WORLD_ROWS[index]; }
@@ -77,7 +86,18 @@ final class DisplayOptions {
     private final Setting[] settings=Setting.values();
     private final Host host;
     private final int[][][] bars=new int[settings.length][][];
-    private final int[] steps=new int[settings.length];
+    private final int controlsRow=settings.length;
+    private final int rowCount=controlsRow+1;
+    private final int[] steps=new int[rowCount];
+    private final int[][] controlsBars=new int[2][WIDTH*HEIGHT];
+    private final int[][] controlsValues=new int[2][WIDTH*HEIGHT];
+    private final int[][] controlsEntry=new int[2][];
+    private static final TouchSetting[] TOUCH_ROWS=TouchSetting.values();
+    private static final String[] TOUCH_LABELS={"TOUCH CONTROLS","OPACITY","SIZE","RESET DEFAULTS"};
+    private static final int CONTROLS_TOP=39, CONTROLS_PITCH=28;
+    private static final int BACK_LEFT=8, BACK_RIGHT=52, BACK_TOP=96, BACK_BOTTOM=144;
+    private boolean controls;
+    private int controlsCursor;
 
     DisplayOptions(Host host) {
         this.host=host;
@@ -91,7 +111,7 @@ final class DisplayOptions {
     private boolean selected;
     private static final int ROWS=240;
     private int columns, shift, extension, pitch, first, guestRows;
-    private final int[] barStart=new int[settings.length];
+    private final int[] barStart=new int[rowCount];
     private int reveal=32, progress;
     private final int[] slide={64,61,58,57,56};
 
@@ -105,6 +125,19 @@ final class DisplayOptions {
                     for(int j=0;j<bar.length;j++) bar[j]=in.readInt();
                 }
             }
+            int[] template=bars[Setting.RETICLE.ordinal()][state*Setting.RETICLE.count];
+            // Keep the original frame, green label area and pink pill.
+            // Replace the Reticle lettering with its adjacent blank pixels.
+            for(int y=0;y<HEIGHT;y++) for(int x=0;x<WIDTH;x++) {
+                int line=y*WIDTH;
+                int label=x>=8 && x<64 && y>=5 && y<17?74+(x&1):x;
+                int value=x>=128 && x<152 && y>=5 && y<17?122+(x&1):label;
+                controlsBars[state][line+x]=template[line+(x>=106 && x<172?176:label)];
+                controlsValues[state][line+x]=template[line+value];
+            }
+            int[] entry=controlsBars[state].clone();
+            drawNativeText(entry,7*WIDTH+8,WIDTH,"CONTROLS",state==1,false);
+            controlsEntry[state]=entry;
         }
     }
 
@@ -131,25 +164,35 @@ final class DisplayOptions {
                 pixels[dst+x]=pixels[from+(u<240?u:479-u)]|0xff000000;
             }
         }
-        // Retain the animated Back button on its original pixel grid.
-        for(int y=72;y<120;y++) for(int x=8;x<52;x++) {
-            int c=pixels[(192+y)*256+x];
-            if(c!=pixels[backgroundLine(y)+x])
-                pixels[base+(y+24)*columns+x+shift/2]=c|0xff000000;
-        }
+        drawBack(pixels,base);
         // Do not stretch a moving highlight down the entire rail.
         int bottom=first+(progress>0?HEIGHT+(ROWS-2*first-HEIGHT)*progress/(guestRows*24):0);
-        for(int y=first-10;bottom>first && y<bottom+10;y++) {
-            int inset=Math.max(0,Math.max(first-y-1,y-bottom));
+        drawRail(pixels,base,first,bottom);
+    }
+
+    private void drawBack(int[] pixels,int base) {
+        for(int y=BACK_TOP;y<BACK_BOTTOM;y++) for(int x=BACK_LEFT;x<BACK_RIGHT;x++) {
+            int c=pixels[(192+y-24)*256+x];
+            if(c!=pixels[backgroundLine(y-24)+x])
+                pixels[base+y*columns+x+shift/2]=c|0xff000000;
+        }
+    }
+
+    private void drawRail(int[] pixels,int base,int start,int bottom) {
+        for(int y=start-10;bottom>start && y<bottom+10;y++) {
+            int inset=Math.max(0,Math.max(start-y-1,y-bottom));
             for(int x=inset;x<10;x++)
                 pixels[base+(y+1)*columns-10+x]=x<inset+2?0xff000000:0xfffbfbfb;
         }
     }
 
-    private void heading(int[] pixels,int base) {
-        String title="OPTIONS";
-        int width=tagWidth(title), x=(columns-width)/2;
-        drawTag(pixels,base,columns,x,5,title,width);
+    private void heading(int[] pixels,int base,String title) {
+        heading(pixels,base,title,(columns-tagWidth(title))/2);
+    }
+
+    private void heading(int[] pixels,int base,String title,int x) {
+        int width=tagWidth(title);
+        drawTag(pixels,base,columns,x,5,title,width,0);
         // Echo the moving chevrons with pixel-stepped ends on the title.
         for(int y=0;y<14;y++) {
             int line=base+(5+y)*columns;
@@ -180,20 +223,37 @@ final class DisplayOptions {
         int remaining=Math.max(0,12-age);
         int offset=(columns-10-shift-left)*remaining*remaining/144;
         if(bar!=null) barStart[row-guestRows]=shift+offset+left;
-        int end=Math.min(246+extension,columns-10-shift-offset);
+        // Pull the lower Zoom rows' value pills into the gap between the virtual
+        // controls. Only the blank span before the pill changes width.
+        boolean compact=row==guestRows+Setting.BOSS_ZOOM.ordinal() ||
+                        row==guestRows+Setting.HUD_SIZE.ordinal();
+        if(compact) {
+            // The largest D-pad reaches a quarter of the safe width. Move
+            // the artwork clear of it after recording the original tap area.
+            int labelX=shift+offset+left+8;
+            offset+=Math.max(0,(columns+3)/4+2-labelX);
+        }
+        int gap=compact?-38:extension;
+        int seam=left+(compact?108:100);
+        drawRowPixels(pixels,base,srcY,dstY,bar,left,246,shift+offset,gap,seam);
+    }
+
+    private void drawRowPixels(int[] pixels,int base,int srcY,int dstY,int[] bar,
+                               int left,int right,int offset,int gap,int seam) {
+        int gapStart=seam+Math.min(0,gap);
+        int end=Math.min(right+gap,columns-10-offset);
         for(int j=0;j<HEIGHT;j++) {
             int src=(192+srcY+j)*256, bg=backgroundLine(srcY+j);
             int dst=base+(dstY+j)*columns;
             for(int x=left;x<end;x++) {
-                int u=x<left+100?x:x<left+100+extension?left+100+(x-left)%2:x-extension;
-                if(u>=246 || u-left>=WIDTH) break;
+                int u=x<gapStart?x:x<seam+gap?seam+(x-left)%2:x-gap;
+                if(u>=right || u-left>=WIDTH) break;
                 int color=bar==null?pixels[src+u]:bar[j*WIDTH+u-left];
                 if(bar==null?color!=pixels[bg+u]:color!=0)
-                    pixels[dst+shift+offset+x]=color|0xff000000;
+                    pixels[dst+offset+x]=color|0xff000000;
             }
-            if(end>left && shift+offset+end<columns-10)
-                java.util.Arrays.fill(pixels,dst+shift+offset+end,dst+columns-10,
-                                      pixels[dst+shift+offset+end-1]);
+            if(end>left && offset+end<columns-10)
+                java.util.Arrays.fill(pixels,dst+offset+end,dst+columns-10,pixels[dst+offset+end-1]);
         }
     }
 
@@ -201,6 +261,12 @@ final class DisplayOptions {
     // layout to pixels and touches so native hits stay on their artwork.
     private static final int DATA=1, DIFFICULTY=2, TIME=3, SOUND=4,
                              ERASE=5, LOCKED=6, RECORDS=7, TIME_ATTACK=8;
+    // The Sound Test has its own transport and Back touch buttons.
+    // Keep the virtual face buttons clear of those native targets.
+    static int touchMode(int option,int scene) {
+        return option==-SOUND && scene==TouchPad.MENU?TouchPad.HIDDEN:scene;
+    }
+
     private int page;
     private int expand(int v,int cut,int amount) {
         return v-Math.min(amount,Math.max(0,v-cut));
@@ -255,7 +321,7 @@ final class DisplayOptions {
         scroll=(scroll+2)%480;
         if(page==LOCKED) {
             int width=tagWidth("LOCKED");
-            drawTag(pixels,256*192,256,(256-width)/2,89,"LOCKED",width);
+            drawTag(pixels,256*192,256,(256-width)/2,89,"LOCKED",width,0);
         }
         for(int y=0;y<ROWS;y++) {
             int v=pageY(y);
@@ -290,8 +356,85 @@ final class DisplayOptions {
         return menuPlane(columns,ROWS);
     }
 
+    synchronized boolean controls() { return controls; }
+
+    private void controls(boolean open) {
+        if(controls==open) return;
+        controls=open;
+        controlsCursor=0;
+        host.previewTouch();
+    }
+
+    synchronized boolean closeControls() {
+        if(!controls) return false;
+        controls(false);
+        sound=1;
+        return true;
+    }
+
+    private String touchValue(TouchSetting setting) {
+        int value=host.touchValue(setting);
+        return setting==TouchSetting.ENABLED?(value==0?"OFF":"ON"):value+"%";
+    }
+
+    private int controlsValueCenter() { return columns/2+68; }
+
+    private void drawNativeText(int[] pixels,int top,int width,String text,boolean active,boolean value) {
+        int outline=value?(active?0xffa03870:0xffc06088):(active?0xff000040:0xff307068);
+        int ink=active?0xfff8f8f8:0xffb8d0d8;
+        drawText(pixels,top-1,width,text,outline);
+        drawText(pixels,top+1,width,text,outline);
+        drawText(pixels,top+width,width,text,outline);
+        drawText(pixels,top,width,text,ink);
+    }
+
+    private int presentControls(int[] pixels) {
+        columns=Math.max(256,host.menuColumns(ROWS));
+        shift=(columns-256-(Math.min(96,columns-256)&~1))/2;
+        int base=worldBase(pixels);
+        scroll=(scroll+2)%480;
+        for(int y=0;y<ROWS;y++) for(int x=0;x<columns;x++) {
+            int u=(x+scroll)%480;
+            pixels[base+y*columns+x]=chevrons[(y&31)*240+(u<240?u:479-u)]|0xff000000;
+        }
+        drawBack(pixels,base);
+        drawRail(pixels,base,CONTROLS_TOP,CONTROLS_TOP+3*CONTROLS_PITCH+HEIGHT);
+        heading(pixels,base,"CONTROLS");
+        String hint=controlsCursor==TouchSetting.RESET.ordinal()?"RESTORE DEFAULT OPACITY AND SIZE":
+            "LEFT OR RIGHT TO CHANGE";
+        int hintWidth=tagWidth(hint);
+        drawTag(pixels,base,columns,(columns-hintWidth)/2,21,hint,hintWidth,0);
+        for(int i=0;i<TOUCH_ROWS.length;i++) {
+            int y=CONTROLS_TOP+i*CONTROLS_PITCH;
+            boolean active=i==controlsCursor;
+            int left=(columns-256)/2+(active?54:58);
+            TouchSetting setting=TOUCH_ROWS[i];
+            boolean reset=setting==TouchSetting.RESET;
+            int center=controlsValueCenter();
+            int gap=center-left-140;
+            int[] bar=(reset?controlsBars:controlsValues)[active?1:0];
+            drawRowPixels(pixels,base,0,y,bar,left,left+WIDTH,0,gap,left+100);
+            int line=base+(y+7)*columns;
+            drawNativeText(pixels,line+left+8,columns,TOUCH_LABELS[i],active,false);
+            if(reset) continue;
+            String value=touchValue(setting);
+            drawNativeText(pixels,line+center-(tagWidth(value)-5)/2,columns,value,active,true);
+            for(int j=0;j<5;j++) {
+                int arrow=base+(y+8+j)*columns;
+                int color=active?0xfff8f8f8:0xffb8d0d8;
+                pixels[arrow+center-21+Math.abs(2-j)]=color;
+                pixels[arrow+center+21-Math.abs(2-j)]=color;
+            }
+        }
+        return menuPlane(columns,ROWS);
+    }
+
     synchronized int present(int[] pixels,int option,int lcd) {
         page=option<0?-option:0;
+        if(controls) {
+            if(option>0 && ((option>>2)&255)!=0) return presentControls(pixels);
+            controls(false);
+        }
         if(page!=0) {
             top=0;
             selected=false;
@@ -321,24 +464,36 @@ final class DisplayOptions {
         backdrop(pixels,base);
         for(int row=0;row<guestRows;row++) drawRow(pixels,base,row,null,0);
         java.util.Arrays.fill(barStart,columns);
-        for(int row=0;row<bars.length;row++) {
+        for(int row=0;row<rowCount;row++) {
             boolean active=selected && cursor==row;
             steps[row]=Math.max(0,Math.min(slide.length-1,steps[row]+(active?1:-1)));
             int left=entering?option>>10:slide[steps[row]];
-            int value=host.value(settings[row]);
-            int index=value+(active?bars[row].length/2:0);
-            drawRow(pixels,base,guestRows+row,bars[row][index],left);
+            int[] bar;
+            if(row==controlsRow) bar=controlsEntry[active?1:0];
+            else {
+                int value=host.value(settings[row]);
+                int index=value+(active?bars[row].length/2:0);
+                bar=bars[row][index];
+            }
+            drawRow(pixels,base,guestRows+row,bar,left);
         }
-        heading(pixels,base);
+        boolean topHint=selected && !entering &&
+            (cursor==Setting.BOSS_ZOOM.ordinal() || cursor==Setting.HUD_SIZE.ordinal());
+        if(topHint) {
+            heading(pixels,base,"OPTIONS",20);
+            String hint=cursor==Setting.HUD_SIZE.ordinal()?Setting.HUD_SIZE.hint(0):"SHOW MORE OF THE ARENA";
+            int width=tagWidth(hint);
+            drawTag(pixels,base,columns,columns-width-10,5,hint,width,0);
+        } else heading(pixels,base,"OPTIONS");
         if(!entering) {
             if(firstVisible>0) scrollArrow(pixels,base,60,-1);
-            if(firstVisible<bars.length-EXTRA_ROWS) scrollArrow(pixels,base,180,1);
+            if(firstVisible<rowCount-EXTRA_ROWS) scrollArrow(pixels,base,180,1);
         }
-        if(selected && !entering) {
-            Setting setting=settings[cursor];
-            String hint=setting.hint(host.value(setting));
+        if(selected && !entering && !topHint) {
+            String hint=cursor==controlsRow?"ADJUST TOUCH CONTROLS":
+                settings[cursor].hint(host.value(settings[cursor]));
             int width=tagWidth(hint);
-            drawTag(pixels,base,columns,(columns-width)/2,ROWS-19,hint,width);
+            drawTag(pixels,base,columns,(columns-width)/2,ROWS-19,hint,width,0);
         }
         return menuPlane(columns,ROWS);
     }
@@ -355,7 +510,7 @@ final class DisplayOptions {
     private int canvasY(int point) { return ((point>>20)&255)*ROWS/192; }
 
     synchronized int guestPoint(int point) {
-        if(point==0) return 0;
+        if(point==0 || controls) return 0;
         if(page!=0) {
             int x=canvasX(point), y=canvasY(point);
             int v=pageY(y), u=pageX(x,v);
@@ -389,22 +544,37 @@ final class DisplayOptions {
     }
 
     synchronized boolean touch(int point) {
+        if(controls) {
+            int x=canvasX(point),y=canvasY(point);
+            if(x>=BACK_LEFT+shift/2 && x<BACK_RIGHT+shift/2 && y>=BACK_TOP && y<BACK_BOTTOM)
+                return closeControls();
+            int left=(columns-256)/2+54;
+            if(x<left || x>=columns-10 || y<CONTROLS_TOP) return true;
+            int row=(y-CONTROLS_TOP)/CONTROLS_PITCH;
+            if(row<TOUCH_ROWS.length && (y-CONTROLS_TOP)%CONTROLS_PITCH<HEIGHT) {
+                controlsCursor=row;
+                host.adjustTouch(TOUCH_ROWS[row],x<controlsValueCenter()?-1:1);
+                sound=0;
+            }
+            return true;
+        }
         if(top==0 || reveal==0) return false;
         int x=canvasX(point),y=canvasY(point);
         if(Math.abs(x-30-shift/2)<22) {
             if(Math.abs(y-60)<22 && firstVisible>0) touchScroll=0;
-            else if(Math.abs(y-180)<22 && firstVisible<bars.length-EXTRA_ROWS)
-                touchScroll=bars.length-EXTRA_ROWS;
+            else if(Math.abs(y-180)<22 && firstVisible<rowCount-EXTRA_ROWS)
+                touchScroll=rowCount-EXTRA_ROWS;
             else return false;
             sound=4;
             return true;
         }
         if(x<shift+56 || x>=columns-10 || y<top) return false;
         int row=(y-top)/pitch;
-        if(row>=EXTRA_ROWS+firstVisible || row>=bars.length || (y-top)%pitch>=HEIGHT) return false;
+        if(row>=EXTRA_ROWS+firstVisible || row>=rowCount || (y-top)%pitch>=HEIGHT) return false;
         if(x<barStart[row]) return false;
         if(selected) cursor=row;
-        host.cycle(settings[row],1);
+        if(row==controlsRow) controls(true);
+        else host.cycle(settings[row],1);
         sound=0;
         return true;
     }
@@ -412,6 +582,17 @@ final class DisplayOptions {
     synchronized int input(int keys) {
         int pressed=keys&~previous;
         previous=keys;
+        if(controls) {
+            if((pressed&2)!=0) closeControls();
+            else if((pressed&192)!=0) {
+                controlsCursor=Math.floorMod(controlsCursor+((pressed&64)!=0?-1:1),TOUCH_ROWS.length);
+                sound=4;
+            } else if((pressed&49)!=0) {
+                host.adjustTouch(TOUCH_ROWS[controlsCursor],(pressed&32)!=0?-1:1);
+                sound=(pressed&1)!=0?0:4;
+            }
+            return keys&0xe0000000;
+        }
         if(top==0) { sound=-1; verticalAge=0; return keys; }
         // Feed a held direction as pulses so the guest's auto-repeat
         // cannot skip the extra row or trap the cursor on it.
@@ -424,8 +605,8 @@ final class DisplayOptions {
             if(age!=0 && (age<18 || (age-18)%6!=0)) return keys;
             boolean up=(vertical&64)!=0;
             int next=cursor+(up?-1:1);
-            if(!selected) cursor=up?bars.length-1:0;
-            else if(next>=0 && next<bars.length) {
+            if(!selected) cursor=up?rowCount-1:0;
+            else if(next>=0 && next<rowCount) {
                 cursor=next;
                 sound=4;
                 return keys;
@@ -435,22 +616,29 @@ final class DisplayOptions {
         if(!selected) return keys;
         if((pressed&49)!=0) {
             int step=(pressed&32)!=0?-1:1;
-            host.cycle(settings[cursor],step);
-            sound=(pressed&1)!=0?0:4;
+            if(cursor==controlsRow) {
+                if((pressed&1)!=0) {
+                    controls(true);
+                    sound=0;
+                }
+            } else {
+                host.cycle(settings[cursor],step);
+                sound=(pressed&1)!=0?0:4;
+            }
         }
         return keys&~49;
     }
 
-    void drawPauseSettings(int[] pixels,int lcd) {
+    void drawPauseSettings(int[] pixels,int lcd,int brightness) {
         int width=-lcd&1023;
         int base=worldBase(pixels);
         String camera="L3 "+CAMERA_NAMES[host.value(Setting.CAMERA)];
         String label="L2 R2 LCD "+LCD_NAMES[host.value(Setting.LCD)];
         int center=width/2+4, y=(-lcd>>11)+36;
         int size=tagWidth(camera);
-        drawTag(pixels,base,width,center-size/2,y,camera,size);
+        drawTag(pixels,base,width,center-size/2,y,camera,size,brightness);
         size=tagWidth(label);
-        drawTag(pixels,base,width,center-size/2,y+17,label,size);
+        drawTag(pixels,base,width,center-size/2,y+17,label,size,brightness);
     }
 
     private static int advance(char c) {
@@ -469,22 +657,45 @@ final class DisplayOptions {
         return width;
     }
 
-    private void drawTag(int[] pixels,int base,int width,int x,int y,String label,int size) {
+    static int pauseColor(int color,int brightness) {
+        if(brightness==0) return color;
+        int result=0xff000000;
+        for(int shift=0;shift<=16;shift+=8) {
+            int source=(color >>> (shift+2))&63;
+            int value=source+(brightness<0?source*brightness:(63-source)*brightness)/16;
+            result|=((value<<2)|(value>>4))<<shift;
+        }
+        return result;
+    }
+
+    private void drawTag(int[] pixels,int base,int width,int x,int y,String label,int size,int brightness) {
         int shortcut=label.startsWith("L2")?36:label.startsWith("L3")?18:0;
+        int button=pauseColor(0xff0052bd,brightness);
+        int background=pauseColor(0xff081031,brightness);
+        int ink=pauseColor(0xffffffff,brightness);
         for(int row=0;row<14;row++) {
             int line=base+(y+row)*width+x;
             int inset=row==0 || row==13?2:0;
-            for(int i=inset;i<size-inset;i++) pixels[line+i]=i<shortcut?0xff0052bd:0xff081031;
+            for(int i=inset;i<size-inset;i++) pixels[line+i]=i<shortcut?button:background;
             if(row<3 || row>=11) continue;
-            int pen=line+3;
-            for(int i=0;i<label.length();i++) {
-                int glyph=LCD_GLYPHS.indexOf(label.charAt(i));
-                int mask=glyph<0?0:lcdFont[glyph*8+row-3];
-                for(int bit=0;bit<8;bit++)
-                    if((mask&(1<<bit))!=0) pixels[pen+bit-(label.charAt(i)=='1'?1:0)]=0xffffffff;
-                pen+=advance(label.charAt(i));
-            }
+            drawTextLine(pixels,line+3,label,row-3,ink);
         }
     }
 
+    private void drawText(int[] pixels,int top,int width,String label,int ink) {
+        for(int line=0;line<8;line++) drawTextLine(pixels,top+line*width,label,line,ink);
+    }
+
+    private static final int[] PERCENT={0,0x23,0x13,0x08,0x04,0x62,0x61,0};
+
+    private void drawTextLine(int[] pixels,int pen,String label,int line,int ink) {
+        for(int i=0;i<label.length();i++) {
+            char letter=label.charAt(i);
+            int glyph=LCD_GLYPHS.indexOf(letter);
+            int mask=letter=='%'?PERCENT[line]:glyph<0?0:lcdFont[glyph*8+line];
+            for(int bit=0;bit<8;bit++)
+                if((mask&(1<<bit))!=0) pixels[pen+bit-(letter=='1'?1:0)]=ink;
+            pen+=advance(letter);
+        }
+    }
 }

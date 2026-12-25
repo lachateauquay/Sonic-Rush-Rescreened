@@ -1,11 +1,14 @@
 package org.rescreened.rush;
 
 import android.app.Activity;
+import android.content.SharedPreferences;
 import org.rescreened.rush.DisplayOptions.Setting;
+import org.rescreened.rush.DisplayOptions.TouchSetting;
 
 import android.media.*;
 import android.os.Bundle;
 import android.view.*;
+import android.widget.FrameLayout;
 import java.io.*;
 import java.nio.file.*;
 import java.util.concurrent.locks.LockSupport;
@@ -15,6 +18,13 @@ public final class Game extends Activity implements DisplayOptions.Host {
     static { System.loadLibrary("nds_runner"); }
     private native int boot(String dir,int gpu,int rate,boolean raster,boolean verify);
     private Display screen;
+    private TouchOverlay touchOverlay;
+    private final TouchPad touchPad=new TouchPad();
+    private static final String TOUCH_CONTROLS="touchControls";
+    private static final String TOUCH_OPACITY="touchOpacity", TOUCH_SIZE="touchSize";
+    private boolean touchEnabled, touchQa;
+    private volatile int touchScene;
+    private int touchOpacity, touchSize;
     private AudioTrack sound;
     private volatile boolean paused=true;
     private boolean resumed, focused, suspendPending, returning;
@@ -23,10 +33,22 @@ public final class Game extends Activity implements DisplayOptions.Host {
     private static final long RETURN_GRACE_MS=Runtime.getRuntime().availableProcessors()<=4 ? 650 : 250;
     private long resumeAfter;
     private int bossScale;
-    private int scenarioId,exercise;
+    private int scenarioId,exercise,scanoutWorkers;
+    private boolean indexOam,gpuProfile,threadedNativeScanout;
     private boolean pacedReplay;
     private int config, touch, tapFrames;
+    private int specialDevice=Integer.MIN_VALUE;
+    private boolean padInterrupted, gamepadSeen, firstPadPress;
     private final android.util.SparseArray<ControllerState> controllers=new android.util.SparseArray<>();
+    private ControllerState gamepad(int id,boolean pressed) {
+        if(specialDevice==Integer.MIN_VALUE) {
+            specialDevice=id;
+            firstPadPress=pressed && !gamepadSeen;
+            gamepadSeen=true;
+            padInterrupted|=!firstPadPress;
+        }
+        return controller(id);
+    }
     private ControllerState controller(int id) {
         ControllerState state=controllers.get(id);
         if(state==null) controllers.put(id,state=new ControllerState());
@@ -37,7 +59,14 @@ public final class Game extends Activity implements DisplayOptions.Host {
             public void onInputDeviceAdded(int id) {}
             public void onInputDeviceChanged(int id) {}
             public void onInputDeviceRemoved(int id) {
-                synchronized(Game.this) { controllers.remove(id); }
+                synchronized(Game.this) {
+                    controllers.remove(id);
+                    if(id==specialDevice) {
+                        specialDevice=Integer.MIN_VALUE;
+                        padInterrupted=true;
+                        firstPadPress=false;
+                    }
+                }
             }
         };
     private volatile int mode;
@@ -47,7 +76,7 @@ public final class Game extends Activity implements DisplayOptions.Host {
     private volatile int framingMode;
     private volatile int volume=5, stick, reticle;
     private static final int CAMERA_ADAPT=0;
-    private volatile int zoomIndex, bossZoomIndex;
+    private volatile int zoomIndex, bossZoomIndex, hudSize, pipeStick;
     private volatile boolean inBoss;
     private byte[] pauseFont() { return options.pauseFont(); }
     private int pauseFilter() { return screen.lcdMode; }
@@ -56,8 +85,7 @@ public final class Game extends Activity implements DisplayOptions.Host {
         return nativeView ? 0 : screen.worldViewport(DisplayOptions.worldRows(zoomIndex));
     }
     private int mapWidth() {
-        int columns=screen.worldViewport(192)&1023;
-        return nativeView ? 256 : (screen.mapGrid()<<10) | Math.min(448,columns);
+        return nativeView ? 256 : screen.mapRequest();
     }
     private long deadline, period;
     private final Object pulse=new Object();
@@ -118,6 +146,11 @@ public final class Game extends Activity implements DisplayOptions.Host {
         bossScale=getIntent().getIntExtra("bossScale",0);
         exercise=getIntent().getIntExtra("exercise",0);
         storyAudit=scenarioId==0 && getIntent().getBooleanExtra("storyAudit",false);
+        touchQa=getIntent().getBooleanExtra("touchQa",false);
+        SharedPreferences touchPrefs=getPreferences(MODE_PRIVATE);
+        touchEnabled=touchPrefs.getBoolean(TOUCH_CONTROLS,true);
+        touchOpacity=TouchPad.opacity(touchPrefs.getInt(TOUCH_OPACITY,TouchPad.DEFAULT_OPACITY));
+        touchSize=TouchPad.size(touchPrefs.getInt(TOUCH_SIZE,TouchPad.DEFAULT_SIZE));
         // Keep isolated QA save handling but exercise normal presentation and audio.
         pacedReplay=scenarioId>=1 && scenarioId<=27 && exercise==2 && getIntent().getBooleanExtra("pacedReplay",false);
         boolean nativeAudio=(scenarioId==0 || pacedReplay) && !storyAudit && getIntent().getBooleanExtra("aaudio",true);
@@ -130,16 +163,32 @@ public final class Game extends Activity implements DisplayOptions.Host {
             reticle=getIntent().getBooleanExtra("reticle",false)?1:0;
         int saved=getPreferences(MODE_PRIVATE).getInt(Setting.CAMERA.key,CAMERA_ADAPT);
         framingMode=Math.max(0,Math.min(Setting.CAMERA.count-1,getIntent().getIntExtra(Setting.CAMERA.key,saved)));
+        hudSize=getPreferences(MODE_PRIVATE).getInt(Setting.HUD_SIZE.key,1)==0?0:1;
+        pipeStick=getPreferences(MODE_PRIVATE).getInt(Setting.PIPE_STICK.key,0)==1?1:0;
         int savedZoom=getPreferences(MODE_PRIVATE).getInt(Setting.ZOOM.key,2);
         int savedBoss=getPreferences(MODE_PRIVATE).getInt(Setting.BOSS_ZOOM.key,savedZoom);
         bossZoomIndex=Math.max(0,Math.min(Setting.BOSS_ZOOM.count-1,savedBoss));
         if(!getPreferences(MODE_PRIVATE).contains(Setting.BOSS_ZOOM.key))
             getPreferences(MODE_PRIVATE).edit().putInt(Setting.BOSS_ZOOM.key,bossZoomIndex).apply();
         zoomIndex=Math.max(0,Math.min(Setting.ZOOM.count-1,savedZoom));
-        int requestedRows=getIntent().getIntExtra("worldRows",0);
+        boolean performance=getIntent().getBooleanExtra("performance",false);
+        // Extra scanout workers compete with the runner on the Classic's two
+        // performance cores. Other devices retain the native automatic count.
+        boolean pocketClassic="Retroid Pocket Classic".equals(android.os.Build.MODEL);
+        scanoutWorkers=Math.max(-1,Math.min(3,getIntent().getIntExtra("scanoutWorkers",pocketClassic?1:-1)));
+        indexOam=getIntent().getBooleanExtra("indexOam",true);
+        gpuProfile=getIntent().getBooleanExtra("gpuProfile",false);
+        threadedNativeScanout=getIntent().getBooleanExtra("threadedNativeScanout",pocketClassic);
+        int requestedRows=getIntent().getIntExtra("worldRows",performance?240:0);
         for(int i=0;i<Setting.ZOOM.count;i++)
             if(DisplayOptions.worldRows(i)==requestedRows) zoomIndex=i;
         screen=new Display(this,gpu,getIntent().getBooleanExtra("dsPixels",true));
+        // QA can compare compositor output at a fixed aspect ratio on a
+        // handheld without changing the device's display configuration.
+        int qaWidth=getIntent().getIntExtra("qaSurfaceWidth",0);
+        int qaHeight=getIntent().getIntExtra("qaSurfaceHeight",0);
+        if((scenarioId!=0 || storyAudit) && qaWidth>=320 && qaWidth<=4096 && qaHeight>=240 && qaHeight<=2160)
+            screen.getHolder().setFixedSize(qaWidth,qaHeight);
         int savedLcd=0;
         if(scenarioId==0 && !storyAudit) {
             android.content.SharedPreferences prefs=getPreferences(MODE_PRIVATE);
@@ -147,14 +196,21 @@ public final class Game extends Activity implements DisplayOptions.Host {
         }
         if(getIntent().hasExtra("lcdFilter"))
             savedLcd=getIntent().getBooleanExtra("lcdFilter",false)?1:0;
-        int lcdMode=getIntent().getIntExtra(Setting.LCD.key,savedLcd);
+        int lcdMode=getIntent().getIntExtra(Setting.LCD.key,performance?0:savedLcd);
         screen.lcdMode=lcdMode>=0 && lcdMode<Setting.LCD.count?lcdMode:0;
-        final boolean localArtwork=RomImport.usesLocalArtwork(this);
-        try(DataInputStream font=new DataInputStream(localArtwork ?
-                new FileInputStream(new File(getFilesDir(),"lcd-font.bin")) : getAssets().open("lcd-font.bin"))) {
+        boolean localArtwork=RomImport.usesLocalArtwork(this);
+        try(DataInputStream font=new DataInputStream(localArtwork?
+                new FileInputStream(new File(getFilesDir(),"lcd-font.bin")):getAssets().open("lcd-font.bin"))) {
             options.load(font);
         } catch(IOException failure) { throw new IllegalStateException(failure); }
-        setContentView(screen);
+        FrameLayout layers=new FrameLayout(this);
+        layers.addView(screen,new FrameLayout.LayoutParams(-1,-1));
+        if((scenarioId==0 && !storyAudit) || touchQa) {
+            touchOverlay=new TouchOverlay(this,touchQa?this::traceTouch:null);
+            touchOverlay.appearance(touchOpacity,touchSize);
+            layers.addView(touchOverlay,new FrameLayout.LayoutParams(-1,-1));
+        }
+        setContentView(layers);
         if(resumed) screen.onResume();
         // The DS mixer emits one stereo frame per 1024 cycles, 560190 cycles per LCD frame.
         boolean nativeClock=getIntent().getBooleanExtra("nativeClock",false);
@@ -175,7 +231,7 @@ public final class Game extends Activity implements DisplayOptions.Host {
         new Thread(null,()->{
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY);
             try {
-                for(String name:localArtwork ? new String[]{"game.toml"} : new String[]{"game.toml","viewport-art.bin"})
+                for(String name:localArtwork?new String[]{"game.toml"}:new String[]{"game.toml","viewport-art.bin"})
                     try(InputStream stream=getAssets().open(name)) {
                         Files.copy(stream,new File(getFilesDir(),name).toPath(),StandardCopyOption.REPLACE_EXISTING);
                     }
@@ -201,21 +257,37 @@ public final class Game extends Activity implements DisplayOptions.Host {
     }
     private int takeOptionSound() { return options.takeSound(); }
 
-    private int input() {
+    private long input() {
         // Never hold the controller lock during a frame wait. A press that
         // arrives while pacing should affect the next update immediately.
         if(!paused && (scenarioId==0 || pacedReplay) && !storyAudit) pace();
         return pollInput();
     }
-    private synchronized int pollInput() {
+    private synchronized long pollInput() {
         if(paused || suspendPending) return -1;
         // DS stylus polling spans multiple frames. Retain very short Android
         // taps for three polls while preserving live coordinates during drags.
         int result = touch | (config<<29);
-        for(int i=0;i<controllers.size();++i) result|=controllers.valueAt(i).digital();
+        if(touchOverlay!=null && touchEnabled) result|=touchPad.poll();
+        // JNI returns the ordinary guest input in the low word and the
+        // selected gamepad and pointer ownership flags in the high word.
+        int pad=padInterrupted?1<<29:0;
+        padInterrupted=false;
+        if(firstPadPress) pad|=1<<10;
+        firstPadPress=false;
+        if(touchPad.guest()>=0 || touch!=0) pad|=1<<30;
+        // Preserve DS B from sources independent of the selected controller.
+        if((result&2)!=0) pad|=1<<11;
+        for(int i=0;i<controllers.size();++i) {
+            ControllerState state=controllers.valueAt(i);
+            int digital=state.digital();
+            result|=digital;
+            if(controllers.keyAt(i)==specialDevice) pad|=state.stylusSample(digital);
+            else if((digital&2)!=0) pad|=1<<11;
+        }
         for(int i=0;i<controllers.size();++i) result=controllers.valueAt(i).withStick(result);
         if(tapFrames>0 && --tapFrames==0 && released) touch=0;
-        return options.input(result);
+        return ((long)pad<<32) | Integer.toUnsignedLong(options.input(result));
     }
     // Called only by the runner, after the native mixer and cartridge have
     // stopped. Never wait on the UI thread or keep a wakeup timer running.
@@ -242,7 +314,6 @@ public final class Game extends Activity implements DisplayOptions.Host {
         deadline=0;
     }
     private final DisplayOptions options=new DisplayOptions(this);
-    private boolean lcdTouch;
 
     @Override public int menuColumns(int rows) {
         return screen.worldViewport(rows)&VideoLayout.WIDTH_MASK;
@@ -255,6 +326,8 @@ public final class Game extends Activity implements DisplayOptions.Host {
             case RETICLE: return reticle;
             case LCD: return screen.lcdMode;
             case CAMERA: return framingMode;
+            case HUD_SIZE: return hudSize;
+            case PIPE_STICK: return pipeStick;
             case BOSS_ZOOM: return bossZoomIndex;
             case ZOOM: return zoomIndex;
             default: throw new AssertionError(setting);
@@ -270,21 +343,34 @@ public final class Game extends Activity implements DisplayOptions.Host {
             case RETICLE: reticle=next; break;
             case LCD: screen.lcdMode=next; break;
             case CAMERA: framingMode=next; break;
+            case HUD_SIZE: hudSize=next; break;
+            case PIPE_STICK: pipeStick=next; break;
             case BOSS_ZOOM: bossZoomIndex=next; break;
             case ZOOM: zoomIndex=next; break;
             default: throw new AssertionError(setting);
         }
         if(scenarioId==0 && !storyAudit)
             getPreferences(MODE_PRIVATE).edit().putInt(setting.key,next).apply();
+        if(touchQa) traceTouch(setting.key+"="+next);
     }
 
-    private int present(int[] pixels,int lcd,short[] samples,int count,int option) {
+    private int present(int[] pixels,int lcd,short[] samples,int count,int option,int touchMode) {
         if(paused) return 0;
+        touchMode=DisplayOptions.touchMode(option,touchMode);
+        if(touchOverlay!=null && touchScene!=touchMode) {
+            synchronized(this) {
+                if(touchScene==TouchPad.STYLUS || touchMode==TouchPad.STYLUS ||
+                   touchMode==TouchPad.HIDDEN) clearTouch();
+                touchScene=touchMode;
+            }
+            if(touchQa) traceTouch("scene="+touchMode);
+            runOnUiThread(this::showTouchOverlay);
+        }
         if((scenarioId==0 || pacedReplay) && !storyAudit) {
             if(count>=0) writeTrack(samples,count);
         }
         lcd=options.present(pixels,option,lcd);
-        if(option==2) options.drawPauseSettings(pixels,lcd);
+        if((option&1023)==2) options.drawPauseSettings(pixels,lcd,(option>>10)-16);
         screen.submit(pixels,lcd);
         return lcd;
     }
@@ -329,31 +415,113 @@ public final class Game extends Activity implements DisplayOptions.Host {
         if(deadline>now) LockSupport.parkNanos(deadline-now);
     }
     private boolean released;
+    private synchronized void traceTouch(String message) {
+        if(!touchQa) return;
+        try(FileOutputStream out=new FileOutputStream(new File(getFilesDir(),"touch-qa.log"),true)) {
+            out.write((message+"\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        } catch(IOException failure) { throw new IllegalStateException(failure); }
+    }
+
+    private void clearTouch() {
+        touchPad.clear();
+        touch=tapFrames=0;
+        released=false;
+    }
+
+    private synchronized void showTouchOverlay() {
+        if(touchOverlay==null) return;
+        touchOverlay.held(touchPad.held());
+        touchOverlay.scene(touchScene,touchEnabled,options.controls());
+        touchOverlay.appearance(touchOpacity,touchSize);
+    }
+
+    @Override public int touchValue(TouchSetting setting) {
+        switch(setting) {
+            case ENABLED: return touchEnabled?1:0;
+            case OPACITY: return touchOpacity;
+            case SIZE: return touchSize;
+            default: throw new AssertionError(setting);
+        }
+    }
+
+    @Override public void adjustTouch(TouchSetting setting,int step) {
+        switch(setting) {
+            case ENABLED:
+                touchEnabled=!touchEnabled;
+                clearTouch();
+                break;
+            case OPACITY: touchOpacity=TouchPad.opacity(touchOpacity+step*5); break;
+            case SIZE: touchSize=TouchPad.size(touchSize+step*5); break;
+            case RESET:
+                touchOpacity=TouchPad.DEFAULT_OPACITY;
+                touchSize=TouchPad.DEFAULT_SIZE;
+                break;
+        }
+        if(scenarioId==0 && !storyAudit)
+            getPreferences(MODE_PRIVATE).edit().putBoolean(TOUCH_CONTROLS,touchEnabled)
+                .putInt(TOUCH_OPACITY,touchOpacity).putInt(TOUCH_SIZE,touchSize).apply();
+        previewTouch();
+    }
+
+    @Override public void previewTouch() {
+        if(touchOverlay!=null) touchOverlay.post(()->{
+            showTouchOverlay();
+            if(touchQa) traceTouch("controls="+options.controls());
+        });
+    }
+
     @Override public synchronized boolean onTouchEvent(MotionEvent e) {
         if(screen==null) return super.onTouchEvent(e);
         if(paused) return true;
-        if(e.getActionMasked()==MotionEvent.ACTION_DOWN) {
-            int point=screen.touch((int)e.getX(),(int)e.getY());
-            lcdTouch=point!=0 && options.touch(point);
-
-        }
-        if(lcdTouch) return true;
+        final int index=e.getActionIndex();
+        final int id=e.getPointerCount()>0?e.getPointerId(index):-1;
+        final boolean controls=touchOverlay!=null && !options.controls() &&
+            TouchPad.visible(touchScene,touchEnabled);
+        if(touchOverlay!=null) showTouchOverlay();
         switch(e.getActionMasked()) {
             case MotionEvent.ACTION_CANCEL:
-                touch=tapFrames=0;
+                clearTouch();
+                if(touchOverlay!=null) touchOverlay.cancelTouches();
                 break;
             case MotionEvent.ACTION_UP:
-                released=true;
-                if(tapFrames==0) touch=0;
+            case MotionEvent.ACTION_POINTER_UP:
+                if(touchOverlay!=null) touchOverlay.pointerUp(id);
+                if(touchPad.release(id)) {
+                    released=true;
+                    if(tapFrames==0) touch=0;
+                }
                 break;
             case MotionEvent.ACTION_DOWN:
-                released=false;
-                tapFrames=3;
-                // fall through
+            case MotionEvent.ACTION_POINTER_DOWN: {
+                float x=e.getX(index), y=e.getY(index);
+                int point=screen.touch((int)x,(int)y);
+                boolean menuTap=touchPad.guest()<0 && point!=0 && options.touch(point);
+                final int target=controls && !menuTap?touchOverlay.hit(x,y):0;
+                if(controls) touchOverlay.pointerDown(id);
+                if(target!=0 && released) touch=tapFrames=0;
+                if(menuTap) touch=tapFrames=0;
+                else if(target==TouchPad.ZOOM) cycle(inBoss?Setting.BOSS_ZOOM:Setting.ZOOM,1);
+                else if(target==TouchPad.CAMERA) cycle(Setting.CAMERA,1);
+                else if(touchPad.press(id,target,controls?touchOverlay.direction(x,y):0)) {
+                    released=false;
+                    tapFrames=3;
+                    touch=options.guestPoint(point);
+                }
+                if(touchQa) traceTouch("down="+target+" stylus="+(touch!=0));
+                break;
+            }
             case MotionEvent.ACTION_MOVE:
-                touch=options.guestPoint(screen.touch((int)e.getX(),(int)e.getY()));
+                for(int i=0;i<e.getPointerCount();i++) {
+                    int pointer=e.getPointerId(i);
+                    float x=e.getX(i), y=e.getY(i);
+                    if(pointer==touchPad.guest())
+                        touch=options.guestPoint(screen.touch((int)x,(int)y));
+                    else if(controls)
+                        touchPad.move(pointer,touchOverlay.hit(x,y),touchOverlay.direction(x,y));
+                }
                 break;
         }
+        if(touchOverlay!=null) touchOverlay.held(touchPad.held());
         return true;
     }
     // Some controllers send both button and axis events for one squeeze.
@@ -367,7 +535,7 @@ public final class Game extends Activity implements DisplayOptions.Host {
         if(screen==null) return super.onGenericMotionEvent(e);
         if(!paused && e.isFromSource(InputDevice.SOURCE_JOYSTICK) &&
            e.getActionMasked()==MotionEvent.ACTION_MOVE) {
-            ControllerState pad=controller(e.getDeviceId());
+            ControllerState pad=gamepad(e.getDeviceId(),false);
             pad.motion(e.getAxisValue(MotionEvent.AXIS_HAT_X),e.getAxisValue(MotionEvent.AXIS_HAT_Y),
                        e.getAxisValue(MotionEvent.AXIS_X),e.getAxisValue(MotionEvent.AXIS_Y),stick);
             analogTrigger(pad,0,Math.max(e.getAxisValue(MotionEvent.AXIS_LTRIGGER),e.getAxisValue(MotionEvent.AXIS_BRAKE)));
@@ -416,7 +584,13 @@ public final class Game extends Activity implements DisplayOptions.Host {
             case KEYCODE_BUTTON_Y: bit=2048; break;
             default: return super.dispatchKeyEvent(e);
         }
-        controller(e.getDeviceId()).key(bit,e.getAction()==KeyEvent.ACTION_DOWN);
+        final boolean down=e.getAction()==ACTION_DOWN;
+        InputDevice device=e.getDevice();
+        if(e.getDeviceId()==specialDevice || e.isFromSource(InputDevice.SOURCE_GAMEPAD)
+           || e.isFromSource(InputDevice.SOURCE_DPAD) || e.isFromSource(InputDevice.SOURCE_JOYSTICK)
+           || (device!=null && device.supportsSource(InputDevice.SOURCE_GAMEPAD))) {
+            if(e.getRepeatCount()==0) gamepad(e.getDeviceId(),down).key(bit,down);
+        } else controller(e.getDeviceId()).key(bit,down);
         return true;
     }
     // Activity resume may precede dismissal of the lock screen or Recents.
@@ -432,13 +606,18 @@ public final class Game extends Activity implements DisplayOptions.Host {
                 returning=false;
             }
             getWindow().getDecorView().setSystemUiVisibility(5894);
+            showTouchOverlay();
             if(syncEnabled) Choreographer.getInstance().postFrameCallback(vsync);
             notifyAll();
         } else {
             suspendPending=true;
             controllers.clear();
-            touch=tapFrames=0;
-            released=false;
+            specialDevice=Integer.MIN_VALUE;
+            padInterrupted=true;
+            firstPadPress=false;
+            clearTouch();
+            if(touchOverlay!=null) touchOverlay.cancelTouches();
+            showTouchOverlay();
             Choreographer.getInstance().removeFrameCallback(vsync);
             synchronized(pulse) {
                 dualRefresh=false;
@@ -470,7 +649,7 @@ public final class Game extends Activity implements DisplayOptions.Host {
     }
     @Override public void onBackPressed() {
         if(screen==null) finish();
-        else moveTaskToBack(true);
+        else if(!options.closeControls()) moveTaskToBack(true);
     }
     @Override protected void onDestroy() { super.onDestroy(); if(screen!=null) android.os.Process.killProcess(android.os.Process.myPid()); }
 }

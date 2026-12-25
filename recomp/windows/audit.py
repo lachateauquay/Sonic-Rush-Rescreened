@@ -34,8 +34,7 @@ def audit():
         text = Path(name).read_text(encoding="utf-8")
         require(not re.search(r"(?i)(?:[A-Z]:[\\/](?:users|documents and settings)[\\/]|/home/[a-z0-9._-]+/|-----BEGIN [A-Z ]*PRIVATE KEY-----)", text),
                 f"Private data in {name}")
-    vendor = "build/recomp/host/nds/runner/vendor/melonds/"
-    sources = expected | {vendor + f for f in ("GPU3D_Compute.cpp", "GPU3D_Compute_shaders.h")}
+    sources = expected
     with ZipFile(OUT / "RushBuilder-source.zip") as src:
         require(members(src) == sources, "Unexpected source payload")
         for name in sources:
@@ -52,12 +51,12 @@ def audit():
     with ZipFile(BytesIO(payload)) as data, ZipFile(OUT / "python.zip") as runtime:
         python = {"python/" + n for n in runtime.namelist() if not n.endswith("._pth")}
         extras = {"python/python313._pth", "android-sdk-license.txt", "build/recomp/shaders/android_shaders.inc"}
-        embedded = {("source/" if n.startswith("build/") else "") + n for n in sources}
+        embedded = {n for n in sources}
         require(members(data) == python | extras | embedded, "Unexpected launcher payload")
         for name in python:
             require(data.read(name) == runtime.read(name[7:]), "Python payload mismatch")
         for name in sources:
-            entry = ("source/" if name.startswith("build/") else "") + name
+            entry = name
             require(data.read(entry) == Path(name).read_bytes(), "Embedded source mismatch " + name)
         require(data.read("build/recomp/shaders/android_shaders.inc") ==
                 Path("build/recomp/shaders/android_shaders.inc").read_bytes(), "Shader mismatch")

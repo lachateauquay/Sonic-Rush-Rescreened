@@ -1,4 +1,5 @@
 #pragma once
+#include "rom_symbols.hpp"
 
 // USA menu checkpoints. Only explicit catalogue runs redirect script resources
 // in guest RAM. All audit runs use a separate cartridge save.
@@ -20,7 +21,7 @@ class StoryAudit {
     void sampleMenu(unsigned frame,SonicScene scene,uint32_t work) {
         constexpr unsigned stride=0x1c;
         std::array<uint32_t,256*stride/4> tasks{};
-        if(!bus_debug_copy(9,0x022b49a8,reinterpret_cast<uint8_t*>(tasks.data()),
+        if(!bus_debug_copy(9,guest::usaRev0.tasks.address,reinterpret_cast<uint8_t*>(tasks.data()),
                            sizeof(tasks))) return;
         uint32_t currentMapState=0;
         bool ready=false;
@@ -94,7 +95,7 @@ public:
             }
         }
         if(!extraStarted && scene==SonicScene::BossVictory &&
-           (word(0x022c457c)&0xffff)==0x0208) {
+           (word(guest::usaRev0.stageSelection.address)&0xffff)==0x0208) {
             fprintf(stderr,"story extra %u 8 2\n",frame);
             extraStarted=true;
         }

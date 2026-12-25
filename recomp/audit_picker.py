@@ -8,6 +8,8 @@ import re
 from zipfile import ZipFile
 
 from package_picker import BUILD, MODULES, NOTICES, OUT, SCRIPTS, WINDOWS_ZIP, WINDOWS_ZIP_ENTRY
+from touch_art import build as build_touch_art
+from tempfile import TemporaryDirectory
 from windows.builder import download
 
 
@@ -65,6 +67,10 @@ def android(abi):
                     "res/drawable-nodpi-v4/rescreened.png", "resources.arsc",
                     "AndroidManifest.xml", "classes.dex"}
         expected.update("assets/" + notice.as_posix() for notice in NOTICES)
+        with TemporaryDirectory() as temporary:
+            vectors = Path(temporary)
+            build_touch_art(Path("recomp/touch_controls.svg"), vectors)
+            expected.update(f"res/drawable-nodpi-v4/{path.name}" for path in vectors.glob("*.xml"))
         names = members(archive)
         signatures = {name for name in names if re.fullmatch(
             r"META-INF/(MANIFEST\.MF|[A-Z0-9_-]{1,8}\.(SF|RSA|DSA|EC))", name)}
@@ -81,7 +87,7 @@ def android(abi):
         with ZipFile(BytesIO(archive.read("assets/rom-art.zip"))) as worker:
             files = members(worker)
             require("LICENSE.txt" in files and all(
-                name.endswith(".py") or name == "LICENSE.txt" for name in files),
+                name.endswith(".py") or name in {"LICENSE.txt", "object_rules.def"} for name in files),
                 "Unexpected data in the Android artwork worker")
             check_scripts(worker)
     return binary

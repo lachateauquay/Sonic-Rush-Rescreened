@@ -1,0 +1,44 @@
+--- a/src/io.cpp
++++ b/src/io.cpp
+@@ -2567,6 +2567,8 @@
+     // Deriving the due ordinal preserves its fractional phase exactly.
+     constexpr uint64_t numerator = 33513982u;
+     constexpr uint64_t denominator = 32768u;
++    if (system_cycles < (g_rtc_processed_ticks + 1u) * numerator / denominator)
++        return;
+     const uint64_t due = (((uint64_t{system_cycles} + 1u) * denominator) - 1u)
+                          / numerator;
+     while (g_rtc_processed_ticks < due) {
+@@ -3160,6 +3162,18 @@
+     constexpr unsigned long long SCAN = kNdsScanlineCycles, LINES = 263;
+     static const unsigned long long FRAME = SCAN * LINES;
+     constexpr unsigned long long HBLANK_START = kNdsHblankStartCycle;
++    static unsigned long long interval_start = 0;
++    static unsigned long long interval_end = 0;
++    // Keep the live timestamp available to DISPSTAT reads. Between edges
++    // no scanline, VCOUNT, raster or frame publication work can occur.
++    if (cyc >= g_display_last && g_display_last >= interval_start && cyc < interval_end) {
++        g_display_last = cyc;
++        return;
++    }
++    const auto position = cyc % SCAN;
++    const auto line = cyc - position;
++    interval_start = line + (position < HBLANK_START ? 0u : HBLANK_START);
++    interval_end = line + (position < HBLANK_START ? HBLANK_START : SCAN);
+     auto hblank_index = [](unsigned long long c) -> unsigned long long {
+         return c < HBLANK_START ? 0ull
+                                 : (c - HBLANK_START) / SCAN + 1ull;
+@@ -3264,9 +3278,10 @@
+                 ticks = carry;
+             } else {
+                 T.accum += delta;
+-                uint32_t pre = kPrescaler[T.ctrl & 3u];
+-                ticks = T.accum / pre;
+-                T.accum %= pre;
++                constexpr unsigned shift_by_prescaler[] = {0, 6, 8, 10};
++                const unsigned shift = shift_by_prescaler[T.ctrl & 3u];
++                ticks = T.accum >> shift;
++                T.accum &= (1ull << shift) - 1u;
+             }
+             carry = 0;
+             if (ticks == 0) continue;

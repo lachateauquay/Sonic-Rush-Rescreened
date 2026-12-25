@@ -1,8 +1,8 @@
 ![Sonic Rush Rescreened banner](assets/sonic-rush-rescreened-banner.svg)
 
-# Sonic Rush Rescreened v0.9.2 — Windows PC and Android Public Beta
+# Sonic Rush Rescreened v0.9.3 — Windows PC and Android Beta
 
-**[Download v0.9.2 beta](../../releases/tag/v0.9.2-beta)** · [Developer guide](TESTING.md) · [How it works](ARCHITECTURE.md)
+**[Latest published download · v0.9.2 beta](../../releases/tag/v0.9.2-beta)** · [Developer guide](TESTING.md) · [How it works](ARCHITECTURE.md)
 
 1. Download the file for your device under **Assets**.
    - **Windows 10 or 11 PC (x64)** — Download `SonicRushRescreened-Windows-x64.zip` and choose **Extract All**. Open the **Sonic Rush Rescreened** folder and run `SonicRushRescreened.exe` inside it.
@@ -10,6 +10,8 @@
    - **Android 10 or later (32-bit ARM, experimental)** — Install `SonicRushRescreened-armeabi-v7a.apk`. Your device needs OpenGL ES 3.0.
 2. Choose your own **Sonic Rush (USA) revision 0** ROM. It must be an uncompressed `.nds` file, 64 MiB, with CRC32 `3D630830`. On Android, tap **Choose file** to open the system file picker.
 3. Let the game prepare its artwork on first launch. Later launches reuse your imported ROM. Both apps work offline once you have the download and your ROM.
+
+The 0.9.3 candidate improves Special Stage controller steering and target tracking. It also adds a separate HUD Size setting at 2× gameplay zoom and fixes scenery handoffs in Altitude Limit and Dead Line.
 
 The downloads contain the precompiled port. Artwork is extracted from your ROM on your device.
 

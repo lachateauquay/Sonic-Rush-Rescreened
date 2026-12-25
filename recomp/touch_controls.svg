@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="288" height="72" viewBox="0 0 288 72">
+  <defs>
+    <symbol id="touch_pad" viewBox="0 0 48 48">
+      <path fill="#101321" d="M16 1H32L36 5V12H43L47 16V32L43 36H36V43L32 47H16L12 43V36H5L1 32V16L5 12H12V5Z"/>
+      <path fill="#8785ab" d="M17 3H31L34 6V14H42L45 17V31L42 34H34V42L31 45H17L14 42V34H6L3 31V17L6 14H14V6Z"/>
+      <path fill="#322d4c" d="M18 5H30L32 7V16H41L43 18V30L41 32H32V41L30 43H18L16 41V32H7L5 30V18L7 16H16V7Z"/>
+      <path fill="#f1edff" d="M24 8L20 13H28ZM24 40L20 35H28ZM8 24L13 20V28ZM40 24L35 20V28Z"/>
+      <path fill="#615a80" d="M21 21H27V27H21Z"/>
+    </symbol>
+    <symbol id="touch_face" viewBox="0 0 32 32">
+      <path fill="#111323" d="M8 0H24L32 8V24L24 32H8L0 24V8Z"/>
+      <path fill="#b5acd0" d="M9 2H23L30 9V23L23 30H9L2 23V9Z"/>
+      <path fill="#41365b" d="M10 4H22L28 10V22L22 28H10L4 22V10Z"/>
+      <path fill="#574772" d="M10 5H22L26 9H6Z"/>
+    </symbol>
+    <symbol id="touch_bar" viewBox="0 0 64 24">
+      <path fill="#111323" d="M5 0H59L64 5V19L59 24H5L0 19V5Z"/>
+      <path fill="#b5acd0" d="M6 2H58L62 6V18L58 22H6L2 18V6Z"/>
+      <path fill="#41365b" d="M6 4H58L60 6V18L58 20H6L4 18V6Z"/>
+    </symbol>
+  </defs>
+  <use href="#touch_pad" x="0" y="0" width="72" height="72"/>
+  <use href="#touch_face" x="96" y="12" width="48" height="48"/>
+  <use href="#touch_bar" x="168" y="18" width="112" height="42"/>
+</svg>

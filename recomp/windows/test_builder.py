@@ -20,7 +20,7 @@ class PauseBankTest(unittest.TestCase):
     def test_unique_target_across_generator_layouts(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            anchor = "    g_cpu.R[0] = _v_02055D54;\n"
+            anchor = "L_02055D54:\n    g_cpu.R[0] = _v_02055D54;\n"
             with self.assertRaises(ValueError):
                 patch_pause_menu(root)
             for suffix in ("15", "19", "21"):

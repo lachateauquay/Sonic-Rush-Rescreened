@@ -31,10 +31,16 @@ struct GPU {
 };
 struct SoftRenderer {
     static inline std::vector<Polygon*> submitted;
+    static inline int rowBegin=0, rowEnd=0;
     void SetThreaded(bool, GPU&) {}
     void Reset(GPU&) {}
     void RenderTile(const GPU&, Polygon** list, int count) {
         submitted.assign(list,list+count);
+    }
+    void RenderTileRows(const GPU& gpu, Polygon** list, int count, int first, int end) {
+        RenderTile(gpu,list,count);
+        rowBegin=first;
+        rowEnd=end;
     }
     const u32* GetLine(int) {
         static u32 pixels[256]={0x1f000001};
@@ -87,12 +93,18 @@ int main(){
     side.packets.resize(2);
     side.packets[0].p=rope;
     side.packets[1].p=b;
+    side.packets[0].p.YTop=10;
+    side.packets[0].p.YBottom=85;
+    side.packets[1].p.YTop=63;
+    side.packets[1].p.YBottom=110;
     margins::returningVine=true;
     border::render(host);
     assert(SoftRenderer::submitted.size()==1 && SoftRenderer::submitted[0]==&side.packets[1].p);
+    assert(SoftRenderer::rowBegin==63 && SoftRenderer::rowEnd==110);
     margins::returningVine=false;
     border::render(host);
     assert(SoftRenderer::submitted.size()==2 && SoftRenderer::submitted[0]==&side.packets[0].p);
+    assert(SoftRenderer::rowBegin==10 && SoftRenderer::rowEnd==110);
     side.packets.clear();
     // Every logical sample along a tile axis has exactly one owner.
     for(int size:{256,192}){

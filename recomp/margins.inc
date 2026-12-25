@@ -157,7 +157,7 @@ static void render(GPU& gpu){
             if(manualSort && a->Translucent && b->Translucent) return false;
             return a->SortKey<b->SortKey;
         });
-        renderer().RenderTile(gpu,list,n);
+        renderer().RenderTileRows(gpu,list,n,lo,hi);
         tiles++; polys+=n;
         // Each tile owns a disjoint half-open rectangle. Keep the
         // central LCD intact except its outermost line of clipped edges.

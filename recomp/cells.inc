@@ -15,10 +15,44 @@ struct StageCell {
     uint32_t enemyEntry=0;
     uint32_t cannon=0;
     uint32_t crane=0;
+    uint32_t edgeTrace=0;
+    bool firstSky=false;
     int promptDistance=-1;
+    int scatterSlot=-1;
+    int16_t cloudX=0,cloudY=0; // DecCloudW lower-screen position before shake
     uint16_t oam[16]{}; // one entry and the four coefficients of affine group 0
 };
 static std::vector<StageCell> pending_cells;
+
+struct AltitudeCloudFade {
+    static constexpr int duration=12;
+    static constexpr unsigned opaque=32;
+    std::array<int,2> progress{};
+    unsigned clock=0;
+    bool started=false;
+
+    void advance(unsigned tick,unsigned live,unsigned visible,bool paused) {
+        if(started && tick<clock) *this={};
+        const int elapsed=started?int(std::min(tick-clock,unsigned(duration))):1;
+        started=true;
+        clock=tick;
+        for(unsigned row=0;row<progress.size();++row) {
+            const unsigned bit=1u<<row;
+            if(!(live&bit)) progress[row]=0;
+            else if(!paused) {
+                const int step=(visible&bit)?elapsed:-elapsed;
+                progress[row]=std::clamp(progress[row]+step,0,duration);
+            }
+        }
+    }
+
+    unsigned opacity(unsigned row) const {
+        const int t=progress[row];
+        // Smoothstep in the compositor's 0..32 blend range.
+        constexpr int divisor=duration*duration*duration;
+        return (opaque*t*t*(3*duration-2*t)+divisor/2)/divisor;
+    }
+};
 // The guest queues animators by OAM order, independent of task creation
 // order. Preserve the submission order of ties and leave managed cells alone.
 static void order_projected_cells(std::vector<StageCell>& cells) {
@@ -36,6 +70,19 @@ static void order_projected_cells(std::vector<StageCell>& cells) {
 }
 static int world_request=0;
 static bool trackPlacements=false;
+static bool traceDynamicEdges() {
+    static const bool enabled=std::getenv("RUSH_DYNAMIC_EDGES")!=nullptr;
+    return enabled;
+}
+static uint32_t scatterAnimator=0;
+static int scatterSlot=-1;
+struct ScatterExit {
+    uint32_t manager=0,tick=0;
+    int32_t x=0,y=0;
+    int16_t vx=0,vy=0;
+    uint16_t timer=0,flags=0;
+};
+static std::array<ScatterExit,64> scatterExits;
 // Published for the next sprite submission, like the camera origin.
 static uint32_t heldGripEntry=0, heldRopeEntry=0;
 static std::vector<uint32_t> submittedDecorations;
@@ -55,7 +102,7 @@ static PlayerDrawFocus playerDrawFocus;
 static SpriteOrigin capture_sprite_origin(unsigned engine) {
     int32_t position[2];
     int8_t shake[2];
-    constexpr uint32_t camera=0x0236aad8;
+    constexpr uint32_t camera=guest::usaRev0.stageCamera.address;
     if (!bus_debug_copy(9,camera+4+engine*0x64,reinterpret_cast<uint8_t*>(position),sizeof(position)) ||
         !bus_debug_copy(9,0x022c4eec,reinterpret_cast<uint8_t*>(shake),sizeof(shake)))
         return {};
@@ -113,6 +160,7 @@ static uint32_t placement_task(unsigned type,uint32_t entry) {
         if(task<0x02000000 || task>0x023fffe4) break;
         // GmkLand has its own destructor, even before the fall starts.
         const auto destructor=type==0x7f ? 0x0231caacu :
+            type==0xbd ? 0x023184e4u :
             (is_land(type) || type==0x54 || type==0x76) ? 0x0230fa20u : 0x022fb9c8u;
         if(word(task+12)!=destructor) continue;
         const auto work=word(task+16);
@@ -169,6 +217,19 @@ static DecorationAnchor authored_decoration(uint32_t animator) {
     const uint32_t task=word(0x022b4574);
     if(task<0x02000000 || task>0x023fffe0) return {};
     const uint32_t work=word(task+16);
+    if(work>=0x02000000 && work<=0x023ffd60) {
+        const unsigned offset=animator-work;
+        if((offset==0x94 || offset==0xdc || offset==0x20c || offset==0x254) &&
+           cell_read<uint8_t>(animator+0x46)==0x14) {
+            const auto entry=word(work+0x1e0);
+            const auto map=word(0x0236aa9c);
+            if(map>=0x02000000 && entry>=map+4 && entry<=0x023ffffc &&
+               entry-map<0x100000 && objects::piston(cell_read<uint16_t>(entry+2))) {
+                const auto origin=capture_sprite_origin(word(animator));
+                if(origin.valid) return {entry,origin.x,origin.y,false,0,true};
+            }
+        }
+    }
     // Mine_Draw and Cargo_Draw both submit the body first, then reuse
     // animator pairs for the links and anchor. One origin per LCD keeps
     // the entire assembly on the same submission through screen changes.
@@ -296,8 +357,8 @@ static struct {
 } springContact, dashContact;
 
 static void trace_dash_panel(unsigned pc,const uint32_t* r) {
-    const unsigned clock=cell_read<uint32_t>(0x022c4580);
-    if(!clock || cell_read<uint8_t>(0x022c457c)!=0) return;
+    const unsigned clock=cell_read<uint32_t>(guest::usaRev0.stageTimer.address);
+    if(!clock || cell_read<uint8_t>(guest::usaRev0.stageSelection.address)!=0) return;
     auto word=cell_read<uint32_t>;
     if(pc==0x02307adc) {
         const unsigned type=cell_read<uint16_t>(r[0]+2);
@@ -306,12 +367,12 @@ static void trace_dash_panel(unsigned pc,const uint32_t* r) {
     } else if(pc==0x023078f4) {
         dashContact={};
         const uint32_t object=word(r[0]+0x18);
-        if(object && word(r[1]+0x18)==word(0x0236ac60)) {
+        if(object && word(r[1]+0x18)==word(guest::usaRev0.playerWork.address)) {
             const unsigned type=cell_read<uint16_t>(word(object+0x1e0)+2);
             if(is_dash_panel(type))
                 dashContact={clock,type,int32_t(word(object+0x10)),int32_t(word(object+0x14))};
         }
-    } else if(dashContact.clock==clock && r[0]==word(0x0236ac60)) {
+    } else if(dashContact.clock==clock && r[0]==word(guest::usaRev0.playerWork.address)) {
         fprintf(stderr,"dash event boost %u %u %d %d %d %d\n",clock,dashContact.type,
                 dashContact.x,dashContact.y,int32_t(r[1]),int32_t(r[2]));
         dashContact={};
@@ -320,8 +381,8 @@ static void trace_dash_panel(unsigned pc,const uint32_t* r) {
 
 static void capture_player_projection(const uint32_t* r) {
     if(!world_request && !margins::tracePlayer()) return;
-    constexpr uint32_t camera=0x0236aad8;
-    const auto player=cell_read<uint32_t>(0x0236ac60);
+    constexpr uint32_t camera=guest::usaRev0.stageCamera.address;
+    const auto player=cell_read<uint32_t>(guest::usaRev0.playerWork.address);
     if(!player || cell_read<uint32_t>(r[13])!=player ||
        r[0]!=cell_read<uint32_t>(player+16) || r[1]!=cell_read<uint32_t>(player+20)) return;
     const auto drawFlags=cell_read<uint16_t>(player+0x5c);
@@ -332,8 +393,8 @@ static void capture_player_projection(const uint32_t* r) {
        cell_read<uint32_t>(0x0207cf80)!=0x01000100) return;
     auto& pose=margins::submittedPlayer;
     pose.valid=true;
-    pose.clock=cell_read<uint32_t>(0x022c4580);
-    const bool integerOrigin=!r[2] && margins::integerStageCamera(cell_read<uint8_t>(0x022c457c));
+    pose.clock=cell_read<uint32_t>(guest::usaRev0.stageTimer.address);
+    const bool integerOrigin=!r[2] && margins::integerStageCamera(cell_read<uint8_t>(guest::usaRev0.stageSelection.address));
     for(int axis=0;axis<2;++axis) {
         const int view=cell_read<int32_t>(camera+4+4*axis)+
             cell_read<int16_t>(camera+0x14+2*axis)+256*cell_read<int16_t>(camera+0x18+2*axis);
@@ -351,7 +412,45 @@ static void capture_player_projection(const uint32_t* r) {
 }
 
 static void collect_cell(unsigned pc,const uint32_t* r) {
+    if(pc==0x0235bf00) {
+        // Only the position-based unload branch reaches this store. A pickup
+        // or a ring reaching the end of its timer leaves no exit sprite.
+        if(!world_request) return;
+        const auto work=cell_read<uint32_t>(cell_read<uint32_t>(0x0236ac80)+16);
+        const auto slot=r[9],offset=slot-(work+0x1a0);
+        if(!work || offset>=64*28 || offset%28) return;
+        const auto flags=cell_read<uint16_t>(slot+18);
+        if(!(flags&0x1000)) return;
+        scatterExits[offset/28]={work,cell_read<uint32_t>(guest::usaRev0.stageTimer.address),
+            cell_read<int32_t>(slot),cell_read<int32_t>(slot+4),
+            cell_read<int16_t>(slot+8),cell_read<int16_t>(slot+10),
+            cell_read<uint16_t>(slot+16),flags};
+        return;
+    }
+    if(pc==0x0235ab48 || pc==0x0235abb8) {
+        // RingManager_DrawRing2D is called after lifetime, pickup and blink
+        // checks. Track its two native animators for this draw only.
+        scatterAnimator=0;
+        scatterSlot=-1;
+        if(pc==0x0235ab48 && world_request) {
+            const auto offset=r[1]-(r[0]+0x1a0);
+            if(offset<64*28 && offset%28==0 && (cell_read<uint16_t>(r[1]+18)&0x1000)) {
+                scatterAnimator=r[0]+0x14;
+                scatterSlot=offset/28;
+            }
+        }
+        return;
+    }
     if(pc==0x0206a0ac) {
+        if(traceDynamicEdges() && world_request && cell_read<uint8_t>(guest::usaRev0.stageSelection.address)==5) {
+            const auto obj=cell_read<uint32_t>(r[13]);
+            const auto entry=cell_read<uint32_t>(obj+0x1e0);
+            const auto map=cell_read<uint32_t>(0x0236aa9c);
+            if(map && entry>=map+4 && entry-map<0x10000 && cell_read<uint16_t>(entry+2)==0xb5)
+                fprintf(stderr,"edge-gx %u %u %d %d %d\n",
+                    cell_read<uint32_t>(guest::usaRev0.stageTimer.address),entry-map,
+                    int32_t(r[0]),int32_t(r[1]),int32_t(r[2]));
+        }
         capture_player_projection(r);
         return;
     }
@@ -364,20 +463,20 @@ static void collect_cell(unsigned pc,const uint32_t* r) {
         return;
     }
     if (pc==0x02316ba0 || pc==0x023168a4 || pc==0x02355b20) {
-        if (u32(0x022c4580) && cell_read<uint8_t>(0x022c457c)==0) {
-            const unsigned clock=u32(0x022c4580);
+        if (u32(guest::usaRev0.stageTimer.address) && cell_read<uint8_t>(guest::usaRev0.stageSelection.address)==0) {
+            const unsigned clock=u32(guest::usaRev0.stageTimer.address);
             if(pc==0x02316ba0)
                 fprintf(stderr,"spring event create %u %u %d %d\n",clock,u16(r[0]+2),int32_t(r[1]),int32_t(r[2]));
             else if(pc==0x023168a4) {
                 const uint32_t object=u32(r[0]+0x18);
                 springContact={};
-                if(object && u32(r[1]+0x18)==u32(0x0236ac60)) {
+                if(object && u32(r[1]+0x18)==u32(guest::usaRev0.playerWork.address)) {
                     springContact={clock,u16(u32(object+0x1e0)+2),
                                    int32_t(u32(object+0x10)),int32_t(u32(object+0x14))};
                     fprintf(stderr,"spring event contact %u %u %d %d\n",clock,springContact.type,
                             springContact.x,springContact.y);
                 }
-            } else if(r[0]==u32(0x0236ac60) && springContact.clock==clock) {
+            } else if(r[0]==u32(guest::usaRev0.playerWork.address) && springContact.clock==clock) {
                 fprintf(stderr,"spring event launch %u %u %d %d %d %d\n",clock,springContact.type,
                         springContact.x,springContact.y,int32_t(r[1]),int32_t(r[2]));
                 springContact={};
@@ -389,15 +488,33 @@ static void collect_cell(unsigned pc,const uint32_t* r) {
         // Player_Draw has loaded the current player's work pointer into r5.
         // Only follow the primary player and only in the published world path.
         const uint32_t player=r[5];
-        if (player>=0x02000000 && player<=0x023fff00 && player==u32(0x0236ac60))
+        if (player>=0x02000000 && player<=0x023fff00 && player==u32(guest::usaRev0.playerWork.address))
             playerDrawFocus.valid=bus_debug_copy(9,player+16,
                 reinterpret_cast<uint8_t*>(playerDrawFocus.position),sizeof(playerDrawFocus.position));
         return;
     }
     const uint32_t sp=r[13],anim=r[10],flags=u32(anim+44);
     const unsigned engine=u32(anim);
+    uint32_t edgeTrace=0;
+    bool firstSky=false;
+    if((traceDynamicEdges() || (trackPlacements && (world_request>>10)==384)) &&
+       cell_read<uint8_t>(guest::usaRev0.stageSelection.address)==3) {
+        const auto task=u32(0x022b4574),work=u32(task+16);
+        const auto entry=u32(work+0x1e0),map=u32(0x0236aa9c);
+        if(u32(work+0x70)==0x023180d8 && map && entry>=map+4 && entry-map<0x10000 &&
+           cell_read<uint16_t>(entry+2)==0xbd) {
+            if(traceDynamicEdges()) {
+                edgeTrace=entry-map;
+                fprintf(stderr,"edge-obj %u %u %x %x %u %d %d\n",
+                    u32(guest::usaRev0.stageTimer.address),entry-map,pc,anim-work,engine,
+                    s16(anim+4),s16(anim+6));
+            }
+            firstSky=entry-map==6748 && cell_read<uint8_t>(0x022c457d)==0;
+        }
+    }
     if(engine>1 || (flags&0x80000)) return;
     const unsigned priority=(flags>>17)&3,palette=u16(anim+68);
+    const int scatter=scatterAnimator && anim==scatterAnimator+engine*0x48 ? scatterSlot : -1;
     if (!spriteOrigin[engine].valid && (priority || palette!=1))
         spriteOrigin[engine]=capture_sprite_origin(engine);
     if(!priority && !engine && cell_read<uint8_t>(anim+0x46)==3) {
@@ -417,7 +534,8 @@ static void collect_cell(unsigned pc,const uint32_t* r) {
     // Cannon_Draw emits three animator pairs, including the affine barrel.
     // Group by the event entry so the entire last pose retires together.
     uint32_t cannon=0,crane=0;
-    if(trackPlacements && cell_read<uint8_t>(0x022c457c)==4) {
+    const auto zone=trackPlacements?cell_read<uint8_t>(guest::usaRev0.stageSelection.address):0xff;
+    if(zone==4) {
         const auto task=u32(0x022b4574);
         if(task>=0x02000000 && task<=0x023fffe0) {
             const auto work=u32(task+16);
@@ -431,15 +549,32 @@ static void collect_cell(unsigned pc,const uint32_t* r) {
                     if(entry>=0x02000000 && entry<=0x023ffff4 && u16(entry+2)==0xa8)
                         crane=work;
                 }
+                // Crane, ED and EE hide spr0 and use spr1 as flat art on
+                // the LCD without 3D. Native OAM owns that substitute.
+                // Only the separate cable animators extend in world space.
+                if(crane && engine==1 && anim==work+0xdc) return;
             }
         }
     }
-    if(trackPlacements && cell_read<uint8_t>(0x022c457c)==6) {
+    if(zone==6) {
         const auto task=u32(0x022b4574);
         if(task>=0x02000000 && task<=0x023fffe0 && u32(task+12)==0x02304768) {
             const auto work=u32(task+16);
             if(work>=0x02000000 && work<=0x023ffcc0 && u32(work+0x70)==0x02304704)
                 cannon=u32(work+0x1e0);
+        }
+    }
+    // Glider_Create uses a 2D stand-in on the LCD without 3D. Its
+    // clipped upper cells must stay with native OAM while the model
+    // continues through the expanded viewport.
+    if(zone==5 && engine==1) {
+        const auto task=u32(0x022b4574);
+        if(task>=0x02000000 && task<=0x023fffe0 && u32(task+12)==0x022fb9c8) {
+            const auto work=u32(task+16);
+            if(work>=0x02000000 && work<=0x023ffe08 && anim==work+0xdc) {
+                const auto entry=u32(work+0x1e0);
+                if(entry>=0x02000000 && entry<=0x023ffff4 && u16(entry+2)==0xb5) return;
+            }
         }
     }
     // Hand2d supplies a flat stand-in for the LCD without a 3D engine.
@@ -456,7 +591,7 @@ static void collect_cell(unsigned pc,const uint32_t* r) {
         // Night Carnival SwingSky and Dead Line Swing both use HUD bank 1.
         const auto owner=u32(work+0x88);
         swingPrompt=(state==0x0232f53c || state==0x0232f6f4) &&
-                    owner && owner==u32(0x0236ac60);
+                    owner && owner==u32(guest::usaRev0.playerWork.address);
     }
     // Keep exact OBJ ownership for patrols, including fully native cells.
     // Only a short visual handoff can claim them from the native pass.
@@ -480,18 +615,31 @@ static void collect_cell(unsigned pc,const uint32_t* r) {
         if(shape>=12 || (!priority && (c>>12)==1 && !swingPrompt)) return;
         int scale=(a&768)==768?2:1,w=widths[shape]*scale,h=heights[shape]*scale;
         if(handProxy && (y>=192 || y+h<=0)) return;
-        if(!swingPrompt && !cannon && !decoration.entry && !enemyEntry && x>=0 && x+w<=256 && y>=0 && y+h<=192) return;
+        // USA DecCloudW_State_Main. Even a cell shaken entirely inside
+        // the LCD is needed to complete the scrolling strip in the margins.
+        const auto work=anim-0x94-engine*0x48;
+        const bool cloud=zone==5 && pc==0x02032e68 && w==64 && h==64 &&
+                         u32(work+0x68)==0x023208b0;
+        if(!cloud && scatter<0 && !swingPrompt && !cannon && !decoration.entry && !enemyEntry &&
+           x>=0 && x+w<=256 && y>=0 && y+h<=192) return;
         if(x < -1024 || x>1024 || y < -768 || y>768) return;
         StageCell cell{x,y,w,h,int(engine),decoration.entry,x+decoration.x,y+decoration.y,decorationFrameCells,decoration.boxIcon,decoration.drawOffsetY};
+        if(cloud) {
+            cell.cloudX=int32_t(u32(work+0x10))>>8;
+            cell.cloudY=(int32_t(u32(work+0x14))>>8)-h;
+        }
         cell.enemyEntry=enemyEntry;
         cell.cannon=cannon;
         cell.crane=crane;
+        cell.edgeTrace=edgeTrace;
+        cell.firstSky=firstSky;
+        cell.scatterSlot=scatter;
         if(swingPrompt) {
             const int origin=matrix?y+h/2:int16_t(u32(sp+20));
             cell.promptDistance=std::abs(origin-96);
         }
         cell.livePart=decoration.livePart;
-        if(cell.livePart || !cell.decoration) cell.submission=u32(0x022c4580);
+        if(cell.livePart || !cell.decoration) cell.submission=u32(guest::usaRev0.stageTimer.address);
         cell.order=cell_read<uint8_t>(anim+0x46);
         cell.oam[0]=a&0xff00;
         cell.oam[1]=b&(matrix?0xc000:0xfe00);

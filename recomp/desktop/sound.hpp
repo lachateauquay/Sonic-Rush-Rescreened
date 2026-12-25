@@ -61,7 +61,7 @@ class Audio {
         }
         CoUninitialize();
     }
-    bool open() {
+    bool open(bool mute) {
         Microsoft::WRL::ComPtr<IMMDeviceEnumerator> devices;
         Microsoft::WRL::ComPtr<IMMDevice> endpoint;
         if(FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator),nullptr,CLSCTX_ALL,IID_PPV_ARGS(&devices))) ||
@@ -73,6 +73,13 @@ class Audio {
             AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY | AUDCLNT_STREAMFLAGS_EVENTCALLBACK,800000,0,&fmt,nullptr);
         if(FAILED(hr) || FAILED(client->GetBufferSize(&capacity)) ||
            FAILED(client->GetService(IID_PPV_ARGS(&render)))) return false;
+        if(mute) {
+            // Only silence the measured stream, leaving its real endpoint queue active.
+            Microsoft::WRL::ComPtr<IAudioStreamVolume> volume;
+            const float silence[2]{};
+            if(FAILED(client->GetService(IID_PPV_ARGS(&volume))) ||
+               FAILED(volume->SetAllVolumes(2,silence))) return false;
+        }
         wake=CreateEventW(nullptr,FALSE,FALSE,nullptr);
         stop=CreateEventW(nullptr,TRUE,FALSE,nullptr);
         if(!wake || !stop || FAILED(client->SetEventHandle(wake))) return false;
@@ -83,7 +90,7 @@ class Audio {
     }
 public:
     bool available=false;
-    Audio() { available=open(); }
+    explicit Audio(bool mute=false) { available=open(mute); }
     void pause() {
         std::lock_guard<std::mutex> guard(lock);
         continuity.reset(rate,recoveryMs);

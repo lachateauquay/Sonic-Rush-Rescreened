@@ -34,3 +34,11 @@
 **/generated/
 **/title-banks/
 !/recomp/build_armv7_python.sh
+!/recomp/android_pgo.cmake
+!/recomp/object_rules.def
+!/recomp/touch_controls.svg
+!/recomp/renderer_patches/*.patch
+!/recomp/renderer_patches/manifest.json
+!/recomp/shader_src/*.glsl
+!/recomp/shader_src/variants.json
+!/recomp/shader_src/NOTICE.md

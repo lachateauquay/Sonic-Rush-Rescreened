@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <vector>
+#include "object_rules.hpp"
 
 // Pure presentation state. No guest memory, LCD coordinates or graphics handles.
 // Catalogue order is immutable for the life of a stage generation.
@@ -31,9 +32,9 @@ constexpr bool specialAvailable(unsigned character, unsigned mode) {
     return character!=1 && mode!=1 && mode!=2 && mode!=4;
 }
 
-constexpr bool piston(unsigned type) { return type==0xa0 || type==0xa1; }
+constexpr bool piston(unsigned type) { return type==Piston || type==InvertedPiston; }
 constexpr bool approachOnly(unsigned type) {
-    if(type==0x7f || piston(type)) return true;
+    if(eventLifecycle(type)==Lifecycle::Approach) return true;
     if(type==0x78 || type==0x81 || type==0x9e) return true;
     if(type==0x58 || type==0x71 || type==0x85 || type==0x88 ||
        type==0x90 || type==0x91 || type==0x93 || (type>=0xa2 && type<=0xa5) ||

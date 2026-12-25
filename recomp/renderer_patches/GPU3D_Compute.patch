@@ -1,0 +1,208 @@
+--- a/vendor/melonds/GPU3D_Compute.cpp
++++ b/vendor/melonds/GPU3D_Compute.cpp
+@@ -354,7 +354,7 @@
+     }
+ 
+     glBindBuffer(GL_SHADER_STORAGE_BUFFER, FinalTileMemory);
+-    glBufferData(GL_SHADER_STORAGE_BUFFER, 4*3*2*ScreenWidth*ScreenHeight, nullptr, GL_DYNAMIC_DRAW);
++    glBufferData(GL_SHADER_STORAGE_BUFFER, 4*7*ScreenWidth*ScreenHeight, nullptr, GL_DYNAMIC_DRAW);
+ 
+     int binResultSize = sizeof(BinResultHeader)
+         + TilesPerLine*TileLines*CoarseBinStride*4 // BinnedMaskCoarse
+@@ -394,14 +394,13 @@
+     int maxYSpanIndices = 64*2048 * ((RasterHeight + 191) / 192);
+     YSpanIndices.resize(maxYSpanIndices);
+ 
+-    glBindBuffer(GL_TEXTURE_BUFFER, YSpanIndicesTextureMemory);
+-    glBufferData(GL_TEXTURE_BUFFER, maxYSpanIndices*2*4, nullptr, GL_DYNAMIC_DRAW);
++    glBindBuffer(GL_SHADER_STORAGE_BUFFER, YSpanIndicesTextureMemory);
++    glBufferData(GL_SHADER_STORAGE_BUFFER, maxYSpanIndices*2*4, nullptr, GL_DYNAMIC_DRAW);
+ 
+     glBindBuffer(GL_SHADER_STORAGE_BUFFER, XSpanSetupMemory);
+-    glBufferData(GL_SHADER_STORAGE_BUFFER, sizeof(SpanSetupX)*maxYSpanIndices, nullptr, GL_DYNAMIC_DRAW);
+-
+-    glBindTexture(GL_TEXTURE_BUFFER, YSpanIndicesTexture);
+-    glTexBuffer(GL_TEXTURE_BUFFER, GL_RGBA16UI, YSpanIndicesTextureMemory);
++    glBufferData(GL_SHADER_STORAGE_BUFFER, (sizeof(SpanSetupX)+32)*maxYSpanIndices, nullptr, GL_DYNAMIC_DRAW);
++
++
+     return true;
+ }
+ 
+@@ -445,8 +444,7 @@
+     s32 x0 = positions[vertex][0];
+     if (side)
+     {
+-        span->DxInitial = -0x40000;
+-        x0--;
++        span->DxInitial = 0;
+     }
+     else
+     {
+@@ -512,7 +510,7 @@
+     else
+     {
+         span->XMin = span->X0;
+-        if (side) span->XMin--;
++
+         span->XMax = span->XMin;
+ 
+         // doesn't matter for completely vertical slope
+@@ -544,7 +542,7 @@
+     {
+         span->Increment = 0;
+     }
+-    else if (ylen == xlen)
++    else if (ylen == xlen && xlen != 1)
+     {
+         span->Increment = 0x40000;
+     }
+@@ -602,6 +600,9 @@
+         span->I1 = span->Y1;
+     }
+ 
++    int bias = (span->Increment >= 0x40000) && (side ^ negative);
++    span->I0=span->Y0-bias;
++    span->I1=span->Y1-bias;
+     if (span->I0 != span->I1)
+         span->IRecip = (1<<30) / (span->I1 - span->I0);
+     else
+@@ -669,6 +670,7 @@
+         return;
+     }
+ 
++    auto& geometry = gpu.GPU3D.DrawingGeometry();
+     int numYSpans = 0;
+     int numSetupIndices = 0;
+ 
+@@ -689,9 +691,9 @@
+ 
+     bool enableTextureMaps = gpu.GPU3D.RenderDispCnt & (1<<0);
+ 
+-    for (int i = 0; i < gpu.GPU3D.RenderNumPolygons; i++)
+-    {
+-        Polygon* polygon = gpu.GPU3D.RenderPolygonRAM[i];
++    for (int i = 0; i < geometry.RenderNumPolygons; i++)
++    {
++        Polygon* polygon = geometry.RenderPolygonRAM[i];
+ 
+         u32 nverts = polygon->NumVertices;
+         u32 vtop = polygon->VTop, vbot = polygon->VBottom;
+@@ -700,14 +702,14 @@
+         u32 nextVL, nextVR;
+ 
+         RenderPolygons[i].FirstXSpan = numSetupIndices;
+-        RenderPolygons[i].Attr = polygon->Attr;
++        RenderPolygons[i].Attr = (polygon->Attr & 0x7fffffffu) | (polygon->FacingView ? 0u : 0x80000000u);
+ 
+         bool foundVariant = false;
+         if (i > 0)
+         {
+             // if the whole texture attribute matches
+             // the texture layer will also match
+-            Polygon* prevPolygon = gpu.GPU3D.RenderPolygonRAM[i - 1];
++            Polygon* prevPolygon = geometry.RenderPolygonRAM[i - 1];
+             foundVariant = prevPolygon->TexParam == polygon->TexParam
+                 && prevPolygon->TexPalette == polygon->TexPalette
+                 && (prevPolygon->Attr & 0x30) == (polygon->Attr & 0x30)
+@@ -763,7 +765,7 @@
+             }
+         }
+         RenderPolygons[i].Variant = prevVariant;
+-        RenderPolygons[i].TextureLayer = (float)prevTexLayer;
++        RenderPolygons[i].TextureLayer = float((prevTexLayer<<4) | ((polygon->TexParam>>16)&15));
+ 
+         if (polygon->FacingView)
+         {
+@@ -913,11 +915,11 @@
+         glBindBuffer(GL_SHADER_STORAGE_BUFFER, YSpanSetupMemory);
+         glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, sizeof(SpanSetupY)*numYSpans, YSpanSetups);
+ 
+-        glBindBuffer(GL_TEXTURE_BUFFER, YSpanIndicesTextureMemory);
+-        glBufferSubData(GL_TEXTURE_BUFFER, 0, numSetupIndices*4*2, YSpanIndices.data());
++        glBindBuffer(GL_SHADER_STORAGE_BUFFER, YSpanIndicesTextureMemory);
++        glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, numSetupIndices*4*2, YSpanIndices.data());
+ 
+         glBindBuffer(GL_SHADER_STORAGE_BUFFER, RenderPolygonMemory);
+-        glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, gpu.GPU3D.RenderNumPolygons*sizeof(RenderPolygon), RenderPolygons);
++        glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, geometry.RenderNumPolygons*sizeof(RenderPolygon), RenderPolygons);
+         // we haven't accessed image data yet, so we don't need to invalidate anything
+     }
+ 
+@@ -935,7 +937,7 @@
+ 
+     MetaUniform meta;
+     meta.DispCnt = gpu.GPU3D.RenderDispCnt;
+-    meta.NumPolygons = gpu.GPU3D.RenderNumPolygons;
++    meta.NumPolygons = geometry.RenderNumPolygons;
+     meta.NumVariants = numVariants;
+     meta.AlphaRef = gpu.GPU3D.RenderAlphaRef;
+     {
+@@ -995,20 +997,20 @@
+     bool wbuffer = false;
+     if (numYSpans > 0)
+     {
+-        wbuffer = gpu.GPU3D.RenderPolygonRAM[0]->WBuffer;
++        wbuffer = geometry.RenderPolygonRAM[0]->WBuffer;
+ 
+         glUseProgram(ShaderClearIndirectWorkCount);
+         glDispatchCompute((numVariants+31)/32, 1, 1);
+ 
+         // calculate x-spans
+-        glBindImageTexture(0, YSpanIndicesTexture, 0, GL_FALSE, 0, GL_READ_ONLY, GL_RGBA16UI);
++        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 3, YSpanIndicesTextureMemory);
+         glUseProgram(ShaderInterpXSpans[wbuffer]);
+         glDispatchCompute((numSetupIndices + 31) / 32, 1, 1);
+         glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT | GL_COMMAND_BARRIER_BIT);
+ 
+         // bin polygons
+         glUseProgram(ShaderBinCombined);
+-        glDispatchCompute(((gpu.GPU3D.RenderNumPolygons + 31) / 32), ScreenWidth/CoarseTileW, ScreenHeight/CoarseTileH);
++        glDispatchCompute(((geometry.RenderNumPolygons + 31) / 32), ScreenWidth/CoarseTileW, ScreenHeight/CoarseTileH);
+         glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT | GL_COMMAND_BARRIER_BIT);
+ 
+         // calculate list offsets
+@@ -1084,11 +1086,8 @@
+                     prevShader = shader;
+                 }
+ 
+-                glUniform1ui(UniformIdxCurVariant, i);
+-                if (variants[i].Texture != 0)
+-                    glUniform2f(UniformIdxTextureSize,
+-                        1.f / variants[i].Width,
+-                        1.f / variants[i].Height);
++                glUniform1ui(android_uniform(shader,0), i);
++
+                 glBindBuffer(GL_DISPATCH_INDIRECT_BUFFER, BinResultMemory);
+                 glDispatchComputeIndirect(offsetof(BinResultHeader, RasterDispatch) + i * sizeof(u32) * 4);
+             }
+@@ -1104,7 +1103,7 @@
+     // A DS frame is presented after VCount 215 has already rendered its successor.
+     if (AlternateFramebuffer) std::swap(Framebuffer, AlternateFramebuffer);
+     glBindImageTexture(0, Framebuffer, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA8);
+-    glBindImageTexture(1, LowResFramebuffer, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA8UI);
++    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 4, PixelBuffer);
+     u32 finalPassShader = 0;
+     if (gpu.GPU3D.RenderDispCnt & (1<<4))
+         finalPassShader |= 0x4;
+@@ -1113,9 +1112,10 @@
+     if (gpu.GPU3D.RenderDispCnt & (1<<5))
+         finalPassShader |= 0x1;
+     
++    android_dispatch_stats(geometry.RenderNumPolygons, numVariants);
+     glUseProgram(ShaderFinalPass[finalPassShader]);
+     glDispatchCompute(ScreenWidth/32, ScreenHeight, 1);
+-    glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
++    glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_BUFFER_UPDATE_BARRIER_BIT);
+ 
+     glBindSampler(0, 0);
+ 
+@@ -1199,7 +1199,7 @@
+ {
+     glBindBuffer(GL_PIXEL_PACK_BUFFER, PixelBuffer);
+     glBindTexture(GL_TEXTURE_2D, GetLowResTexture());
+-    glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA_INTEGER, GL_UNSIGNED_BYTE, nullptr);
++    android_submit();
+ }
+ 
+ void ComputeRenderer::BindOutputTexture(int buffer)

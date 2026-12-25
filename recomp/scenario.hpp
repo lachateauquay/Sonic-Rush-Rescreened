@@ -1,10 +1,13 @@
 #pragma once
+#include "rom_symbols.hpp"
+#include "boss_story_probe.hpp"
 // Isolated tests redirect the USA story entry once. Campaign tests observe
 // the natural stage order and change controller recordings at transitions.
 struct Scenario {
     int id = 0, exercise = 0, age = 0, previous = -1, origin = -1;
     bool ascent = false, sweep = false;
-    bool switchProbe = false;
+    bool switchProbe = false, debugGoals = false;
+    int debugFirst = 0;
     bool entered = false, quotaSet = false;
     bool blaze() const { return id > 32 && id <= 63; }
     bool extra() const { return id == 64; }
@@ -29,14 +32,27 @@ struct Scenario {
     }
     bool partnerProbe=false;
     bool load() {
-        if (campaign())
-            return true;
+        // Optional controller-only menu selection. onStage replaces this pad
+        // with the actual chapter movie only after the guest selects a stage.
+        if (campaign()) {
+            BossStoryProbe::arm();
+            debugGoals = !unlink("night-goals.once");
+            if (auto file = fopen("next.once", "r")) {
+                int first = 0;
+                const bool valid = fscanf(file, "%d", &first) == 1 && (first == 11 || first == 51);
+                fclose(file);
+                if (!valid || unlink("next.once") || debugGoals) return false;
+                debugFirst = first;
+            }
+            return access("startup.inputs", F_OK) != 0 || readPad("startup.inputs");
+        }
         if (!id)
             return true;
         if (id < 1 || id > 64 || exercise < 0 || exercise > 4)
             return false;
         if ((zone() == 7 && kind() != 2) || (blaze() && special()) ||
-            (exercise >= 3 && !special()) || (exercise && (extra() || blaze())) ||
+            (exercise >= 3 && !special()) || (exercise && extra()) ||
+            (blaze() && exercise && !(exercise == 2 && kind() < 2)) ||
             (exercise == 2 && special()))
             return false;
         if (exercise != 2) {
@@ -222,7 +238,7 @@ struct Scenario {
     int chapter = -1;
     bool results = false;
     int currentStage() const {
-        return (bus_debug_read8(9, 0x022c457c) + 1) * 10 + 1 + bus_debug_read8(9, 0x022c457d);
+        return (bus_debug_read8(9, guest::usaRev0.stageSelection.address) + 1) * 10 + 1 + bus_debug_read8(9, 0x022c457d);
     }
     void onStage() {
         entered = true;
@@ -239,6 +255,8 @@ struct Scenario {
     }
     int input(unsigned frame) {
         if (!entered) {
+            if (campaign() && frame < pad.size())
+                return pad[frame];
             if ((campaign() || partnerProbe) && frame > 1400) {
                 // A selects the unlocked zone. The confirmation defaults to No.
                 if (frame >= 1800 && frame % 90 >= 24 && frame % 90 < 28)
@@ -248,7 +266,7 @@ struct Scenario {
             const auto press = [frame](unsigned start) { return frame - start < 4; };
             return press(330) || press(920) ? 8 : press(1040) || press(1160) ? 1 : 0;
         }
-        int timer = sonic_arm9_word(0x022c4580);
+        int timer = sonic_arm9_word(guest::usaRev0.stageTimer.address);
         if (campaign()) {
             if (previous == int(SonicScene::Results))
                 results = true;
@@ -257,6 +275,32 @@ struct Scenario {
                 onStage();
             if (results || previous == int(SonicScene::BossVictory))
                 return frame % 30 < 4 ? 1 : 0;
+            // Only assist the requested QA chapters. Keep the collision,
+            // final attack, results and save writes in the guest.
+            const int first = debugGoals ? 41 : debugFirst;
+            if (first && chapter >= first && chapter <= first + 1 &&
+                previous == int(SonicScene::Gameplay)) {
+                const bool second = chapter != first;
+                const int x = first == 41 ? (second ? 41664 : 31080) :
+                              first == 51 ? (second ? 28604 : 29184) : (second ? 24320 : 20736);
+                const int y = first == 41 ? (second ? 912 : 2192) :
+                              first == 51 ? (second ? 2000 : 912) : (second ? 4368 : 1616);
+                const int start = debugGoals ? 100 : 90;
+                const unsigned player = sonic_arm9_word(guest::usaRev0.playerWork.address);
+                if (timer >= start && timer < (debugGoals ? 110 : 280) &&
+                    player >= 0x02000000 && player < 0x023ff000) {
+                    bus_device_write32(9, player + 16, (x - (debugGoals ? 96 : 320)) << 8);
+                    bus_device_write32(9, player + 20, (y + (debugGoals ? -16 : 34)) << 8);
+                    if (timer == start) fprintf(stderr, "debug-goal %d %d\n", chapter, timer);
+                }
+            }
+            // Huge Crisis selects different attacks at low health. Preserve
+            // the opening attack and reduce HP just before the first hit.
+            if (debugFirst && chapter == debugFirst + 2 && timer == (debugFirst == 51 ? 309 : 1) &&
+                (sonic_arm9_word(0x02369ac8) & 65535) == 8) {
+                bus_device_write16(9, 0x02369ac8, 1);
+                fprintf(stderr, "debug-boss %d %d\n", chapter, timer);
+            }
             if (pad.empty())
                 return 0;
         }
@@ -265,13 +309,23 @@ struct Scenario {
             // zero through both states, never change normal runs or saves.
             if(switchProbe && timer>=268 && timer<=324)
                 bus_device_write16(9,0x0236a2bc,timer<324?60:0);
-            const auto player=sonic_arm9_word(0x0236ac60);
+            const auto player=sonic_arm9_word(guest::usaRev0.playerWork.address);
             if(player>=0x02000000 && player<0x023ff000) {
                 for(auto it=probe.rbegin();it!=probe.rend();++it) {
                     if(it->tick>unsigned(timer)) continue;
                     // A pair outside the stage extent ends positioning. The
                     // remaining movie uses only pad input and guest physics.
                     if(it->x==65535 && it->y==65535) break;
+                    // Dead Line Act 1 disables the fall check in Player_In.
+                    // In the isolated death probe, supply the side contacts
+                    // consumed by Player_CheckCrushed for a single tick.
+                    if(id==25 && exercise==2 && it->x==65535 && it->y==0) {
+                        if(it->tick==unsigned(timer)) {
+                            bus_device_write32(9,player+0x32c,sonic_arm9_word(player+0x32c)|0x800);
+                            bus_device_write32(9,player+0x58,sonic_arm9_word(player+0x58)|12);
+                        }
+                        break;
+                    }
                     // Isolated sprite surveys pass through hazards. Hold the
                     // USA Player_OnHurt guard so one hit cannot lose the stage.
                     if(sweep) bus_device_write16(9,player+0x3c4,2);
@@ -315,11 +369,19 @@ struct Scenario {
             return (1 << 28) | ((age % 120 < 60 ? 60 : 196) << 12) | (110 << 20);
         return 16 | ((age % 90 >= 35 && age % 90 < 48) ? 1 : 0);
     }
-    void sample(unsigned frame, SonicScene scene, int lcd, int width, const uint32_t *pixels) {
+    void sample(unsigned frame, SonicScene scene, int lcd, int width, const uint32_t *pixels, bool gauge) {
+        if (((debugGoals && chapter == 43) || (debugFirst && chapter == debugFirst + 2)) && scene == SonicScene::BossBattle && frame % 60 == 0)
+            fprintf(stderr, "boss-gauge %u %d\n", sonic_arm9_word(guest::usaRev0.stageTimer.address), gauge);
         if (campaign() && frame % 60 == 0) {
             fprintf(stderr, "story %u %d %u %u %u %u %u\n", frame, chapter,
                     sonic_arm9_word(0x022c468c) & 65535, sonic_arm9_word(0x022c456e) & 65535,
-                    sonic_arm9_word(0x022c4580), unsigned(scene), sonic_arm9_word(0x02369ac8));
+                    sonic_arm9_word(guest::usaRev0.stageTimer.address), unsigned(scene), sonic_arm9_word(0x02369ac8));
+            const auto who = sonic_arm9_word(0x022c4560);
+            fprintf(stderr, "character %u %u\n", frame, who);
+            fprintf(stderr, "blaze %u %u\n", frame, sonic_arm9_word(0x022c46e4) & 65535);
+            const auto actor = sonic_arm9_word(guest::usaRev0.playerWork.address);
+            if (entered && actor >= 0x02000000 && actor <= 0x023ffc50 && !(actor & 3))
+                fprintf(stderr, "actor %u %u %u\n", frame, who, bus_debug_read8(9, actor + 0x324));
             if (entered)
                 nds_io_flush_cartridge_save();
         }
@@ -342,20 +404,20 @@ struct Scenario {
         // Some overlays allocate the player one frame before the countdown.
         if (!extra() && (age || scene == SonicScene::SpecialStagePlay ||
                          ((scene == SonicScene::Gameplay || scene == SonicScene::BossBattle) &&
-                          sonic_arm9_word(0x022c4580) != 0)))
+                          sonic_arm9_word(guest::usaRev0.stageTimer.address) != 0)))
             ++age;
         if (!extra() && (kind() == 2 || (campaign() && chapter % 10 == 3)) && frame % 15 == 0) {
             // Campaign age spans multiple stages. Compare hits by the boss clock.
-            const int tick = campaign() ? int(sonic_arm9_word(0x022c4580)) : age;
+            const int tick = campaign() ? int(sonic_arm9_word(guest::usaRev0.stageTimer.address)) : age;
             fprintf(stderr, "health %d %x %x %x\n", tick, sonic_arm9_word(0x02369ac8),
                     sonic_arm9_word(0x02369ac4), sonic_arm9_word(0x0208fe70));
         }
         // Motion audits sample the guest before any host projection. Include
         // repeated clocks (hit stop, result pan) in presentation order.
         if (exercise==2 && scene==SonicScene::Gameplay && margins::tracePlayer()) {
-            const auto actor=sonic_arm9_word(0x0236ac60);
+            const auto actor=sonic_arm9_word(guest::usaRev0.playerWork.address);
             if(actor>=0x02000000 && actor<=0x023ffc10)
-                fprintf(stderr,"contact %u %u %u %u %u %u\n",frame,sonic_arm9_word(0x022c4580),
+                fprintf(stderr,"contact %u %u %u %u %u %u\n",frame,sonic_arm9_word(guest::usaRev0.stageTimer.address),
                     sonic_arm9_word(actor+0x3e8),sonic_arm9_word(actor+0x32c),
                     bus_debug_read8(9,0x022c45a5),sonic_arm9_word(actor+0x3ae)&65535);
         }
@@ -367,7 +429,7 @@ struct Scenario {
         uint32_t work = sonic_arm9_word(0x0231f5c0);
         bool validWork = special() && work >= 0x02000000 && work <= 0x023fffc0;
         uint32_t player = special() ? (validWork ? sonic_arm9_word(work + 0x18) : 0)
-                                    : sonic_arm9_word(0x0236ac60);
+                                    : sonic_arm9_word(guest::usaRev0.playerWork.address);
         bool live = player >= 0x02000000 && player <= 0x023ffc50 && !(player & 3);
         uint32_t hash = 2166136261u;
         for (int i = 0; i < 256 * 192; i += 97)
@@ -397,8 +459,8 @@ struct Scenario {
         fprintf(stderr,
                 "qa frame=%u scene=%d age=%d zone=%u act=%u time=%u live=%d x=%d y=%d rings=%u "
                 "pause=%u index=%d lcd=%d width=%d image=%u\n",
-                frame, previous, age, bus_debug_read8(9, 0x022c457c),
-                bus_debug_read8(9, 0x022c457d), sonic_arm9_word(0x022c4580), live,
+                frame, previous, age, bus_debug_read8(9, guest::usaRev0.stageSelection.address),
+                bus_debug_read8(9, 0x022c457d), sonic_arm9_word(guest::usaRev0.stageTimer.address), live,
                 live ? int(sonic_arm9_word(player + (special() ? 0x20 : 16))) : 0,
                 live ? int(sonic_arm9_word(player + (special() ? 0x24 : 20))) : 0,
                 live && !special() ? sonic_arm9_word(player + 0x3ae) & 65535 : 0, unsigned(paused),
@@ -416,11 +478,16 @@ extern "C" void android_story_entry(uint32_t *regs) {
         bus_device_write16(9, 0x0208fe72, 0);
     }
     if (scenario.campaign()) {
+        if (!scenario.entered && scenario.debugFirst) {
+            const int zone = scenario.debugFirst / 10 - 1;
+            fprintf(stderr, "debug-entry %d %d\n", scenario.currentStage(), scenario.debugFirst);
+            bus_device_write16(9, guest::usaRev0.stageSelection.address, zone);
+        }
         scenario.onStage();
         return;
     }
     scenario.entered = true;
-    bus_device_write16(9, 0x022c457c,
+    bus_device_write16(9, guest::usaRev0.stageSelection.address,
                        scenario.zone() | ((scenario.special() ? 0 : scenario.kind()) << 8));
     if (scenario.blaze())
         bus_device_write16(9, 0x022c4560, 1);

@@ -36,17 +36,18 @@ void unpack(unsigned keys, bool& down, int& x, int& y) {
 }
 
 int main() {
-    desktop::SpecialMouse mouse;
+    using desktop::PointerStylus;
+    PointerStylus mouse;
     bool down = false;
     int x = 0, y = 0;
 
     // Inactive outside special stages.
-    mouse.setView(false, false, 340, 192, 1280, 720, true);
+    mouse.setView(PointerStylus::Disabled, 340, 192, 1280, 720, true);
     assert(!mouse.onDown(640, 360));
     assert(mouse.poll(0) == 0);
 
     // 4:3 SpecialStagePlay (256x192 in 960x720) maps 1:1 to DS touch pixels.
-    mouse.setView(true, false, 256, 192, 960, 720, true);
+    mouse.setView(PointerStylus::SpecialTrack, 256, 192, 960, 720, true);
     assert(mouse.onDown(240, 480)); // 64, 128
     assert(mouse.holding());
     unpack(mouse.poll(0), down, x, y);
@@ -92,7 +93,7 @@ int main() {
 
     // 16:9 SpecialStagePlay (340x192 in 1280x720, left margin = 42 columns):
     // Central 256 columns map 1:1, and widescreen margins preserve the pipe angle.
-    mouse.setView(true, false, 340, 192, 1280, 720, true);
+    mouse.setView(PointerStylus::SpecialTrack, 340, 192, 1280, 720, true);
     const int x64 = int(((42 + 64) + 0.5) * 1280 / 340);
     const int y128 = int((128 + 0.5) * 720 / 192);
     assert(mouse.onDown(x64, y128));
@@ -112,17 +113,17 @@ int main() {
     assert(down && x == 0 && y == 0 && !withinDeadzone(x, y));
 
     // Pausing or leaving the scene immediately cancels an active drag.
-    mouse.setView(false, false, 340, 192, 1280, 720, true);
+    mouse.setView(PointerStylus::Disabled, 340, 192, 1280, 720, true);
     assert(!mouse.holding());
     unpack(mouse.poll(0), down, x, y);
     assert(!down);
 
     // Letterboxed window (256x192 in 1280x1024 -> 1280x960 centered at y=32..992) rejects clicks in bars.
-    mouse.setView(true, true, 256, 192, 1280, 1024, true);
+    mouse.setView(PointerStylus::SpecialIntro, 256, 192, 1280, 1024, true);
     assert(!mouse.onDown(640, 10));
     assert(!mouse.onDown(640, 1010));
     // Ultra-wide 21:9 intro (448x192 in 2560x1080) accepts clicks on the relocated left prompt panel.
-    mouse.setView(true, true, 448, 192, 2560, 1080, true);
+    mouse.setView(PointerStylus::SpecialIntro, 448, 192, 2560, 1080, true);
     const desktop::Layout intro(448, 192, 2560, 1080, true);
     for (const auto& mode : std::array<std::array<int,3>,4>{{
             {1280,960,256}, {1280,800,306}, {1280,720,340}, {1920,1080,340}}}) {
@@ -138,8 +139,28 @@ int main() {
     const int promptY = int((158 + 0.5) * 1080 / 192);
     assert(mouse.onDown(promptX, promptY));
     unpack(mouse.poll(0), down, x, y);
-    assert(down && x == 66 && y == 124);
+    assert(down && x == 66 && y == 125);
     assert(!mouse.onDown(2200, promptY));
+
+    // A widescreen act picker keeps its centered native touch grid.
+    mouse.setView(PointerStylus::Menu, 340, 192, 1280, 720, true);
+    assert(!mouse.onDown(marginX, y110));
+    assert(mouse.onDown(x64, y128));
+    bool pressed = false;
+    unpack(mouse.poll(0, &pressed), down, x, y);
+    assert(pressed && down && x == 64 && y == 128);
+    unpack(mouse.poll(0, &pressed), down, x, y);
+    assert(!pressed && down);
+    mouse.onUp(x64, y128);
+
+    // Full menu grids include controls in the expanded margins.
+    mouse.cancel();
+    mouse.setView(PointerStylus::Menu, 512, 288, 1280, 720, true);
+    assert(mouse.onDown(50, 660));
+    unpack(mouse.poll(0, &pressed), down, x, y);
+    assert(pressed && down && x == 10 && y == 176);
+    mouse.setView(PointerStylus::Disabled, 512, 288, 1280, 720, true);
+    assert(!mouse.holding() && !mouse.poll(0));
     return 0;
 }
 """

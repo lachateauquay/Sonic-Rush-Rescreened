@@ -1,0 +1,15 @@
+// USA event IDs shared by the asset compiler and the runtime.
+// EVENT(name, id, constructor, lifecycle)
+RUSH_EVENT(Mine,        0x7f, 0x0231cb18, Approach)
+RUSH_EVENT(WaterWheel,  0x82, 0x0231d5a4, Guest)
+RUSH_EVENT(Piston,      0xa0, 0x023129a0, Approach)
+RUSH_EVENT(InvertedPiston, 0xa1, 0x023129a0, Approach)
+RUSH_EVENT(Crane,       0xa8, 0x00000000, Guest)
+
+// Decoration IDs are a different namespace than event IDs.
+RUSH_SHARED(SandLeft,   0x4a, 0)
+RUSH_SHARED(SandMiddle, 0x4b, 1)
+RUSH_SHARED(SandRight,  0x4c, 2)
+RUSH_SHARED(Waterfall,  0x53, 3)
+RUSH_SHARED(Pillar,     0x95, 0)
+RUSH_SHARED(LaserBeam,  0xe7, 3)

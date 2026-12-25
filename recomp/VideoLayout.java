@@ -10,13 +10,25 @@ final class VideoLayout {
 
     private VideoLayout() {}
 
-    // Native map pixels, including the card and guide. Cap the shared
-    // panorama at the rasterizer limit, keeping an even LCD margin.
+    // Keep the 240-row map and its HUD at a uniform scale. The HUD needs a
+    // 320-column canvas and the panorama supports at most 448 columns.
+    // Even columns give the native LCD equal margins on both sides.
     static int mapGrid(int w,int h) {
-        int zoom=Math.min(w/320, h/240);
-        if(zoom<1) return 0;
-        int cols=Math.min(448,w/zoom)&~1, rows=240;
-        return rows<<10|cols;
+        if(w<=0 || h<=0) return 0;
+        final int rows=240;
+        long cols=2*(((long)w*rows+h)/(2L*h));
+        return rows<<10 | (int)Math.max(320,Math.min(448,cols));
+    }
+
+    static int mapRequest(int w,int h) {
+        return (mapGrid(w,h)<<10) | Math.min(448,worldGrid(w,h,192)&WIDTH_MASK);
+    }
+
+    // GL measures the viewport from the bottom. Touch uses the top edge
+    // and must give the same side the extra pixel when the bars are odd.
+    static int touchTop(int surfaceHeight,int viewportHeight) {
+        int spare=surfaceHeight-viewportHeight;
+        return spare-spare/2;
     }
 
     static int worldGrid(int width,int height,int rows) {

@@ -98,6 +98,7 @@ struct CartSurface {
 inline CartSurface visibleCart, submittedCart;
 
 inline int bossScale=100;
+inline bool bossArena=false, captureBossAtStart=false;
 inline bool characterSelect=false;
 inline int mapInsetY=0;
 inline int resultsInset=0;

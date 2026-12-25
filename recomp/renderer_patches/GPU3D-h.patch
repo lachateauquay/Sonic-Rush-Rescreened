@@ -1,0 +1,49 @@
+--- a/vendor/melonds/GPU3D.h
++++ b/vendor/melonds/GPU3D.h
+@@ -21,6 +21,7 @@
+ 
+ #include <array>
+ #include <memory>
++#include <vector>
+ 
+ #include "Savestate.h"
+ #include "FIFO.h"
+@@ -107,6 +108,7 @@
+     void VCount144(GPU& gpu) noexcept;
+     void VBlank() noexcept;
+     void VCount215(GPU& gpu) noexcept;
++    GPU3D& DrawingGeometry() noexcept { return ArenaProjection && ArenaProjectionActive ? *ArenaProjection : *this; }
+ 
+     void RestartFrame(GPU& gpu) noexcept;
+     void Stop(const GPU& gpu) noexcept;
+@@ -142,6 +144,30 @@
+     void Write32(u32 addr, u32 val) noexcept;
+     void Blit(const GPU& gpu) noexcept;
+ private:
++    // Host rendering only. Retain original inputs so a frozen display list
++    // can be clipped again at a different scale without advancing the guest.
++    struct ArenaPrimitive {
++        Vertex vertices[4];
++        u32 viewport[6];
++        u32 mode, stripIndex, attr, texture, palette, flush, zeroDot;
++        bool perspective, wide;
++    };
++    struct ArenaBatch {
++        std::vector<ArenaPrimitive> primitives;
++        u32 width = 0, sortAttributes = 0;
++        int scale = 100;
++        bool overflow = false;
++        void Clear() { primitives.clear(); overflow = false; }
++    };
++    ArenaBatch ArenaWriting, ArenaDisplay;
++    std::unique_ptr<GPU3D> ArenaProjection;
++    bool ArenaProjectionActive = false, ArenaScratch = false;
++    int ArenaRasterScale = 0;
++    void ResetArenaProjection() noexcept;
++    void CaptureArenaPrimitive() noexcept;
++    void UpdateArenaProjection() noexcept;
++    void SortRenderPolygons(u32 attributes) noexcept;
++
+     melonDS::NDS& NDS;
+     typedef union
+     {

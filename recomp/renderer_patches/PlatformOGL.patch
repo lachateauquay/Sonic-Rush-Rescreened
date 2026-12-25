@@ -1,0 +1,10 @@
+--- a/vendor/melonds/PlatformOGL.h
++++ b/vendor/melonds/PlatformOGL.h
+@@ -11,6 +11,6 @@
+ #define MELONDS_GL_HEADER "\"frontend/glad/glad.h\""
+ #endif
+ 
+-#include MELONDS_GL_HEADER
++#include "android_gl.hpp"
+ 
+ #endif

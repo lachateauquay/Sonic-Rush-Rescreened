@@ -1,0 +1,54 @@
+{
+  "gpu2d": [
+    "src/gpu2d.cpp",
+    "eac10a45c3f2dff6aa797f71d1281d111a2d742b916256eb38586d4ace9234b3"
+  ],
+  "vram": [
+    "src/vram.cpp",
+    "641789c5c88a0b78646c88743262361899fa572f4241e0868c08c1ff4c78c513"
+  ],
+  "gpu3d-gles": [
+    "src/gpu3d.cpp",
+    "5cf47d251f1a801f5fd360d2348d98088f6981be9f368e8a0985d93cd1d2fb77"
+  ],
+  "gpu3d-desktop": [
+    "src/gpu3d.cpp",
+    "5cf47d251f1a801f5fd360d2348d98088f6981be9f368e8a0985d93cd1d2fb77"
+  ],
+  "GPU3D": [
+    "vendor/melonds/GPU3D.cpp",
+    "e42d57fe985dea11ec7489a0a3caaff4672641a770c5241f81c6b1545d341ee9"
+  ],
+  "GPU3D_Soft": [
+    "vendor/melonds/GPU3D_Soft.h",
+    "f5f82bdcef32ff84fc0d1ccbf8321a7adb56e5601c8b00ce5d953fd5d1e4c8f6"
+  ],
+  "PlatformOGL": [
+    "vendor/melonds/PlatformOGL.h",
+    "bbde8c50c6254dba7dbbbadce8015736d0a0ca76117c8a141b4fa0d14b848616"
+  ],
+  "GPU3D_TexcacheOpenGL": [
+    "vendor/melonds/GPU3D_TexcacheOpenGL.cpp",
+    "a7b5496e5ddb512bc2dbda8bc4650919f5c4590a6eb6fe07f5d188c992479d93"
+  ],
+  "GPU3D_Compute": [
+    "vendor/melonds/GPU3D_Compute.cpp",
+    "0edd0cce97cf73c49ab74b951a43a1c4329d8e2334d52501ee05a19f0354e2cf"
+  ],
+  "io-timing": [
+    "src/io.cpp",
+    "51868b86d83692b5df25050f9c59d1715e51e4023837325835aef1a7e3cff8ce"
+  ],
+  "GPU3D-h": [
+    "vendor/melonds/GPU3D.h",
+    "6fab23b3717f130c9a06a9c1dcfd5483c0e1213ed7711db7144b25f4b512933f"
+  ],
+  "GPU3D-soft-frame": [
+    "vendor/melonds/GPU3D_Soft.cpp",
+    "de55d8fa0e4f2cfe4c1570b28c9f76f7d8a983d3441f28b87174580c7f5f5e2a"
+  ],
+  "GPU3D-compute-desktop": [
+    "vendor/melonds/GPU3D_Compute.cpp",
+    "0edd0cce97cf73c49ab74b951a43a1c4329d8e2334d52501ee05a19f0354e2cf"
+  ]
+}

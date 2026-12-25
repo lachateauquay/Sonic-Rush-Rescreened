@@ -1,4 +1,5 @@
 #pragma once
+#include "rom_symbols.hpp"
 // Shared USA runner hooks. Include once in the platform frontend.
 // Only the game thread writes and consumes this one-shot request.
 // Guest Options uses 4 for movement, 0 for accept and 1 for cancel.
@@ -22,17 +23,63 @@ extern "C" int rush_take_option_sound() {
 #include "sonic_focus_panel.h"
 void android_load_framing();
 #include "viewport.hpp"
-const uint32_t* android_world(int,int&,int,bool&,bool);
+const uint32_t* android_world(int,int&,int,bool&,bool,int&,bool);
 void android_set_viewport_art(bool);
+void android_index_oam(bool);
+uint64_t android_scanout_help_ns();
 void android_set_reticle(bool);
 void android_effect_mode(int);
 const uint32_t* android_effect_plane(int,bool);
 #include "single_screen.hpp"
+#include "special_stage_targets.hpp"
+
+// The native renderer owns the reticle's artwork, animation and lifetime.
+// Apply the attachment just for its draw, including the guest's culling.
+extern "C" void android_special_reticles(int entering) {
+    using special_stage::usa::readable;
+    struct Placement {
+        uint32_t object;
+        std::array<int32_t,3> original;
+    };
+    static std::array<Placement,32> placements; // Native active-effect capacity.
+    static unsigned count=0;
+    auto put=[](uint32_t object,const std::array<int32_t,3>& position) {
+        for(unsigned axis=0;axis<3;++axis)
+            bus_device_write32(9,object+0x20+4*axis,uint32_t(position[axis]));
+    };
+    if(!entering) {
+        for(unsigned i=0;i<count;++i) put(placements[i].object,placements[i].original);
+        count=0;
+        return;
+    }
+    count=0;
+
+    const auto effects=sonic_arm9_word(0x0231f5b8);
+    if(!readable(effects,0x46a4)) return;
+    const auto list=sonic_arm9_word(effects+0x46a0);
+    if(!readable(list,0xf8)) return;
+    auto position=[](uint32_t address) {
+        return std::array<int32_t,3>{int32_t(sonic_arm9_word(address)),
+            int32_t(sonic_arm9_word(address+4)),int32_t(sonic_arm9_word(address+8))};
+    };
+    const auto eye=position(0x02084f78); // NNS_G3dGlb camera position.
+    auto object=sonic_arm9_word(list+0xec);
+    for(unsigned i=0;i<placements.size() && object!=list+0xf4 && readable(object,0xe0);++i) {
+        if((sonic_arm9_word(object+0x68)&65535)==5 && !(sonic_arm9_word(object+0x60)&5)) {
+            const auto parent=sonic_arm9_word(object+0xd4);
+            if(readable(parent,0xe0)) {
+                placements[count++]={object,position(object+0x20)};
+                put(object,special_stage::usa::reticle_position(position(parent+0x20),eye));
+            }
+        }
+        object=sonic_arm9_word(object+0xdc);
+    }
+}
 // StageObj_Draw3DEx receives world coordinates in 24.8. The guest rounds
 // each draw separately, even when the deck is stationary on the screen.
 static bool cartProjection(unsigned* r,unsigned work) {
-    if((sonic_arm9_word(0x022c457c)&255)!=2 || work<0x02000000 || work>0x023fff94) return false;
-    const auto player=sonic_arm9_word(0x0236ac60);
+    if((sonic_arm9_word(guest::usaRev0.stageSelection.address)&255)!=2 || work<0x02000000 || work>0x023fff94) return false;
+    const auto player=sonic_arm9_word(guest::usaRev0.playerWork.address);
     if(player<0x02000000 || player>0x023ffc10 || player==work) return false;
     const auto cart=sonic_arm9_word(player+0x3e8);
     if(cart<0x02000000 || cart>0x023fff94 || sonic_arm9_word(cart+0x68)!=0x02319c34) return false;
@@ -43,7 +90,7 @@ static bool cartProjection(unsigned* r,unsigned work) {
     };
     static std::array<Draw,32> draws{};
     const unsigned model=sonic_arm9_word(r[13]+4);
-    const unsigned clock=sonic_arm9_word(0x022c4580);
+    const unsigned clock=sonic_arm9_word(guest::usaRev0.stageTimer.address);
     auto* slot=&draws[0];
     for(auto& d:draws) {
         if(d.work==work && d.model==model) { slot=&d; break; }
@@ -53,7 +100,7 @@ static bool cartProjection(unsigned* r,unsigned work) {
     if(same && slot->clock==clock) return true;
     const bool continuous=same && slot->clock+1==clock;
     slot->work=work; slot->model=model; slot->clock=clock;
-    constexpr unsigned camera=0x0236aad8;
+    constexpr unsigned camera=guest::usaRev0.stageCamera.address;
     for(unsigned axis=0;axis<2;++axis) {
         const int origin=int(sonic_arm9_word(camera+4+4*axis))+
             int16_t(sonic_arm9_word(camera+0x14)>>(16*axis))+
@@ -70,7 +117,7 @@ static struct CraneFrustum {
 } craneFrustum;
 
 static int modelCameraOrigin(unsigned axis) {
-    constexpr unsigned camera=0x0236aad8;
+    constexpr unsigned camera=guest::usaRev0.stageCamera.address;
     return int(sonic_arm9_word(camera+4+4*axis))+
         int16_t(sonic_arm9_word(camera+0x14)>>(16*axis))+
         256*int16_t(sonic_arm9_word(camera+0x18)>>(16*axis));
@@ -101,9 +148,9 @@ extern "C" void android_hand_projection(unsigned* r) {
     if(r[13]<0x02000000 || r[13]>0x03003ffc) return;
     const auto work=sonic_arm9_word(r[13]);
     if(cartProjection(r,work) || r[2] || work<0x02000000 || work>0x023ffdf8) return;
-    if(margins::integerStageCamera(sonic_arm9_word(0x022c457c))) {
+    if(margins::integerStageCamera(sonic_arm9_word(guest::usaRev0.stageSelection.address))) {
         const auto flags=sonic_arm9_word(work+0x5c);
-        const auto player=sonic_arm9_word(0x0236ac60);
+        const auto player=sonic_arm9_word(guest::usaRev0.playerWork.address);
         if(work==player) {
             // Keep the player model and the recorded projection on the
             // same integer origin, even if its task runs after the crane.
@@ -138,7 +185,7 @@ extern "C" void android_hand_projection(unsigned* r) {
     if((r[0]&255u) || (r[1]&255u) || sonic_arm9_word(work+0x68)!=0x0230b6a0 ||
        (sonic_arm9_word(work+0x1f4)&1) || sonic_arm9_word(work+0x204)) return;
     const auto& pose=margins::submittedPlayer;
-    if(pose.valid && pose.clock==sonic_arm9_word(0x022c4580)) {
+    if(pose.valid && pose.clock==sonic_arm9_word(guest::usaRev0.stageTimer.address)) {
         for(unsigned axis=0;axis<2;++axis)
             r[axis]=(r[axis]&~255u)|(pose.position[axis]&255u);
     }
@@ -246,7 +293,7 @@ struct OptionsExit {
 static int displayOption(bool records,int* exitTick=nullptr) {
     if(!records) singlePlayerOptions();
     uint32_t tasks[256][7];
-    if(!bus_debug_copy(9,0x022b49a8,reinterpret_cast<uint8_t*>(tasks),sizeof(tasks))) return 0;
+    if(!bus_debug_copy(9,guest::usaRev0.tasks.address,reinterpret_cast<uint8_t*>(tasks),sizeof(tasks))) return 0;
     for(const auto& task:tasks) {
         // Negative values identify the active USA Options page. Keep the
         // native state machine, including the erase confirmation, in charge.

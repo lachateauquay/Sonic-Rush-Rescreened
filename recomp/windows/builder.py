@@ -199,7 +199,7 @@ def build(root, home, rom, target="android"):
         run("Translating the ROM...", "python", "recomp/generate.py", "rush05-review",
             "input.nds", "build/recomp/host")
         run("Preparing the game engine...", "python", "recomp/port.py")
-        expected = "915b71e06450487bef0bbd580cded93e3593ee13640209ffb54ff92c39cf24ba"
+        expected = "08a09e3bc65a163f35d8ab4bb20af979bd5fb0fe5c8265c760b44ca980a17159"
         actual = bank_digest(work / "host/title-banks")
         if actual != expected:
             raise ValueError(f"Generated game code differs from the tested build ({actual}).")

@@ -1,0 +1,183 @@
+--- a/vendor/melonds/GPU3D.cpp
++++ b/vendor/melonds/GPU3D.cpp
+@@ -22,6 +22,7 @@
+ #include "NDS.h"
+ #include "GPU.h"
+ #include "FIFO.h"
++#include "margins.hpp"
+ #include "GPU3D_Soft.h"
+ #include "Platform.h"
+ #include "GPU3D.h"
+@@ -189,6 +190,7 @@
+ 
+ void GPU3D::Reset() noexcept
+ {
++    ResetArenaProjection();
+     CmdFIFO.Clear();
+     CmdPIPE.Clear();
+ 
+@@ -320,6 +322,8 @@
+     {
+         softRenderer->SetupRenderThread(NDS.GPU);
+     }
++
++    if (!file->Saving) ResetArenaProjection();
+ 
+     CmdFIFO.DoSavestate(file);
+     CmdPIPE.DoSavestate(file);
+@@ -978,6 +982,7 @@
+     return nverts;
+ }
+ 
++#include "margins.inc"
+ bool ClipCoordsEqual(Vertex* a, Vertex* b)
+ {
+     return a->Position[0] == b->Position[0] &&
+@@ -986,8 +991,11 @@
+            a->Position[3] == b->Position[3];
+ }
+ 
++#include "boss_projection.inc"
+ void GPU3D::SubmitPolygon() noexcept
+ {
++    if (margins::captureBossAtStart && margins::bossArena && !ArenaScratch)
++        CaptureArenaPrimitive();
+     Vertex clippedvertices[10];
+     Vertex* reusedvertices[2];
+     int clipstart = 0;
+@@ -1118,6 +1126,41 @@
+ 
+     // clipping
+ 
++    // Only new strip vertices need projection. Reused ones were already scaled.
++    // Leave headroom on the high arc between Altitude Limit and Dead Line.
++    // Limit the projection adjustment to opaque map geometry, before clipping.
++    if (margins::mapInsetY && ((CurPolygonAttr>>16)&31)==31 &&
++        Viewport[4]==256 && Viewport[5]==192) {
++        for(int i=clipstart;i<nverts;i++) {
++            auto& p=clippedvertices[i].Position;
++            p[1]-=s32(int64_t(p[3])*margins::mapInsetY/96);
++        }
++    }
++    if (margins::resultsInset && Viewport[4]==256 && Viewport[5]==192) {
++        // Reserve room for the victory spin before clipping to the native LCD.
++        for(int i=clipstart;i<nverts;i++) {
++            auto& p=clippedvertices[i].Position;
++            p[0]-=s32(int64_t(p[3])*margins::resultsInset/128);
++        }
++    }
++    // Leave headroom for the confirmation jump before the DS clips the
++    // orthographic models. Scale about the shoe line (y=144), keeping
++    // the 2D selector and the guest animation untouched.
++    if (margins::characterSelect && Viewport[4]==256 && Viewport[5]==192) {
++        for(int i=clipstart;i<nverts;i++) {
++            auto& p=clippedvertices[i].Position;
++            p[0]=s32(int64_t(p[0])*7/8);
++            p[1]=s32((int64_t(p[1])*14-p[3])/16);
++        }
++    }
++    if (margins::bossScale < 100 && (ClipMatrix[3] || ClipMatrix[7] || ClipMatrix[11]) &&
++        Viewport[4]==256 && Viewport[5]==192) {
++        for(int i=clipstart;i<nverts;i++)
++            for(int axis=0;axis<2;axis++)
++                clippedvertices[i].Position[axis]=s32(int64_t(clippedvertices[i].Position[axis])*margins::bossScale/100);
++    }
++    if (!ArenaScratch && margins::active && !Viewport[0] && !Viewport[3] && Viewport[4]==256 && Viewport[5]==192)
++        border::capture(*this,clippedvertices,nverts,CurPolygonAttr,TexParam,TexPalette,FlushAttributes,facingview);
+     nverts = ClipPolygon<true>(*this, clippedvertices, nverts, clipstart);
+     if (nverts == 0)
+     {
+@@ -1690,7 +1733,7 @@
+         cube[i].Position[2] = ((s64)x*ClipMatrix[2] + (s64)y*ClipMatrix[6] + (s64)z*ClipMatrix[10] + (s64)0x1000*ClipMatrix[14]) >> 12;
+         cube[i].Position[3] = ((s64)x*ClipMatrix[3] + (s64)y*ClipMatrix[7] + (s64)z*ClipMatrix[11] + (s64)0x1000*ClipMatrix[15]) >> 12;
+         ProjectStageVertex(cube[i].Position);
+-        cube[i].Position[0] = ExpandClipX(cube[i].Position[0], RenderWidth,
++        cube[i].Position[0] = ExpandClipX(cube[i].Position[0], 256,
+             GuestWideProjection, Viewport[0] == 0 && Viewport[4] == 256);
+     }
+ 
+@@ -2561,6 +2604,30 @@
+     return a->SortKey < b->SortKey;
+ }
+ 
++void GPU3D::SortRenderPolygons(u32 attributes) noexcept
++{
++    if (NumPolygons)
++    {
++        // separate translucent polygons from opaque ones
++
++        u32 io = 0, it = NumOpaquePolygons;
++        for (u32 i = 0; i < NumPolygons; i++)
++        {
++            Polygon* poly = &CurPolygonRAM[i];
++            if (poly->Translucent)
++                RenderPolygonRAM[it++] = poly;
++            else
++                RenderPolygonRAM[io++] = poly;
++        }
++
++        // apply Y-sorting
++
++        std::stable_sort(RenderPolygonRAM.begin(),
++            RenderPolygonRAM.begin() + ((attributes & 0x1) ? NumOpaquePolygons : NumPolygons),
++            YSort);
++    }
++}
++
+ void GPU3D::VBlank() noexcept
+ {
+     if (GeometryEnabled)
+@@ -2569,27 +2636,15 @@
+         {
+             if (FlushRequest)
+             {
+-                if (NumPolygons)
++                SortRenderPolygons(FlushAttributes);
++                if (!ArenaWriting.primitives.empty() || !ArenaDisplay.primitives.empty())
+                 {
+-                    // separate translucent polygons from opaque ones
+-
+-                    u32 io = 0, it = NumOpaquePolygons;
+-                    for (u32 i = 0; i < NumPolygons; i++)
+-                    {
+-                        Polygon* poly = &CurPolygonRAM[i];
+-                        if (poly->Translucent)
+-                            RenderPolygonRAM[it++] = poly;
+-                        else
+-                            RenderPolygonRAM[io++] = poly;
+-                    }
+-
+-                    // apply Y-sorting
+-
+-                    std::stable_sort(RenderPolygonRAM.begin(),
+-                        RenderPolygonRAM.begin() + ((FlushAttributes & 0x1) ? NumOpaquePolygons : NumPolygons),
+-                        YSort);
++                    std::swap(ArenaWriting, ArenaDisplay);
++                    ArenaDisplay.sortAttributes = FlushAttributes;
++                    if (!margins::bossArena) ArenaDisplay.Clear();
++                    ArenaRasterScale = 0;
+                 }
+-
++                border::latch(FlushAttributes);
+                 RenderNumPolygons = NumPolygons;
+                 RenderFrameIdentical = false;
+             }
+@@ -2625,6 +2680,7 @@
+ 
+         if (FlushRequest)
+         {
++            ArenaWriting.Clear();
+             CurRAMBank = CurRAMBank?0:1;
+             CurVertexRAM = &VertexRAM[CurRAMBank ? 6144 : 0];
+             CurPolygonRAM = &PolygonRAM[CurRAMBank ? 2048 : 0];
+@@ -2640,7 +2696,9 @@
+ 
+ void GPU3D::VCount215(GPU& gpu) noexcept
+ {
+-    CurrentRenderer->RenderFrame(gpu);
++    UpdateArenaProjection();
++    { margins::Timer timer{margins::renderer}; CurrentRenderer->RenderFrame(gpu); }
++    border::render(gpu);
+ }
+ 
+ void GPU3D::SetRenderXPos(u16 xpos) noexcept

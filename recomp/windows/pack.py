@@ -24,6 +24,37 @@ recomp/AndroidManifest.xml recomp/android.map recomp/compute.cpp recomp/bridge.c
 recomp/package.ps1 recomp/configure.ps1
 recomp/windows/builder.py recomp/windows/downloads.json recomp/windows/Launcher.cs
 recomp/windows/pack.py recomp/windows/check-gui.ps1 recomp/shaders.py
+recomp/TouchOverlay.java
+recomp/TouchPad.java
+recomp/android_pgo.cmake
+recomp/android_profile.cpp
+recomp/boss_projection.inc
+recomp/boss_story_probe.hpp
+recomp/desktop/keyboard.hpp
+recomp/desktop/pgo.cpp
+recomp/desktop/pgo.hpp
+recomp/margin_setup.inc
+recomp/menu_composer.cpp
+recomp/menu_composer.hpp
+recomp/oam_rows.hpp
+recomp/object_rules.def
+recomp/object_rules.hpp
+recomp/portal_probe.hpp
+recomp/renderer_patch.py
+recomp/rom_symbols.hpp
+recomp/scene_probe.hpp
+recomp/special_stage_input.hpp
+recomp/special_stage_prompt.hpp
+recomp/special_stage_targets.hpp
+recomp/texture_handoff.hpp
+recomp/touch_art.py
+recomp/touch_controls.svg
+recomp/world_hud.inc
+recomp/world_margin_objects.inc
+recomp/world_output.inc
+recomp/world_scanout.inc
+recomp/world_trace.inc
+recomp/world_water.inc
 """.split()
 for suffix, stems in {
     "py": "generate port host_network test_host_network effects compute bank_hooks viewport_art banner_icon cartridge animation arm_config",
@@ -32,6 +63,10 @@ for suffix, stems in {
     "inc": "cells effects map_landscape margins world",
 }.items():
     SOURCE.extend("recomp/" + stem + "." + suffix for stem in stems.split())
+
+
+for directory in ("recomp/renderer_patches", "recomp/shader_src"):
+    SOURCE.extend(path.as_posix() for path in sorted(Path(directory).iterdir()) if path.is_file())
 
 
 def pack():
@@ -44,14 +79,10 @@ def pack():
     with ZipFile(source, "w", ZIP_DEFLATED) as archive:
         for path in SOURCE:
             archive.write(path)
-        # The shader generator operates on patched renderer source before port.py.
-        vendor = "build/recomp/host/nds/runner/vendor/melonds/"
-        archive.write(vendor + "GPU3D_Compute.cpp")
-        archive.write(vendor + "GPU3D_Compute_shaders.h")
     payload = OUT / "payload.zip"
     with ZipFile(payload, "w", ZIP_DEFLATED) as archive, ZipFile(source) as src, ZipFile(python) as py:
         for name in src.namelist():
-            archive.writestr(("source/" if name.startswith("build/") else "") + name, src.read(name))
+            archive.writestr(name, src.read(name))
         if not any(name.lower() == "license.txt" for name in py.namelist()):
             raise ValueError("Missing Python redistribution notice")
         for name in py.namelist():

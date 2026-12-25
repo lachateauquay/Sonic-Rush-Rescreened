@@ -6,7 +6,9 @@ from host_network import configure as configure_network
 cmake.write_text(configure_network(runner,s))
 (runner/'Rush05Runner.cmake').write_text('target_link_libraries(nds_runner PRIVATE log android aaudio)\n')
 with (runner/'Rush05Runner.cmake').open('a') as f:
-    f.write('target_sources(nds_runner PRIVATE src/sonic_diag_log.cpp "'+Path("recomp/bridge.cpp").absolute().as_posix()+'")\n')
+    sources = ("menu_composer.cpp", "bridge.cpp", "android_profile.cpp")
+    files = " ".join(f'"{Path("recomp", name).resolve().as_posix()}"' for name in sources)
+    f.write(f'target_sources(nds_runner PRIVATE src/sonic_diag_log.cpp {files})\n')
 main=runner/'src/main.cpp'
 s=main.read_text()
 s=s.replace('debug_pump_start(port);','').replace('debug_pump_stop();','')
@@ -19,12 +21,15 @@ main.write_text(s)
 with (runner/'Rush05Runner.cmake').open('a') as f:
     f.write('target_link_options(nds_runner PRIVATE "-Wl,--version-script='+Path("recomp/android.map").absolute().as_posix()+'")\n')
 from effects import patch_effects
+from renderer_patch import apply_renderer_patch
 patch_effects(runner)
+apply_renderer_patch(runner, "io-timing")
 with (runner/'Rush05Runner.cmake').open('a') as f:
     f.write("""
 target_compile_options(nds_runner PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:-flto=thin;-g0>")
 target_link_options(nds_runner PRIVATE "-Wl,--thinlto-cache-dir=${CMAKE_BINARY_DIR}/thin-cache")
 """)
+    f.write(f'include("{Path("recomp/android_pgo.cmake").resolve().as_posix()}")\n')
 from compute import patch_compute
 patch_compute(runner)
 

@@ -1,0 +1,68 @@
+--- a/vendor/melonds/GPU3D_Compute.cpp
++++ b/vendor/melonds/GPU3D_Compute.cpp
+@@ -669,6 +669,7 @@
+         return;
+     }
+ 
++    auto& geometry = gpu.GPU3D.DrawingGeometry();
+     int numYSpans = 0;
+     int numSetupIndices = 0;
+ 
+@@ -689,9 +690,9 @@
+ 
+     bool enableTextureMaps = gpu.GPU3D.RenderDispCnt & (1<<0);
+ 
+-    for (int i = 0; i < gpu.GPU3D.RenderNumPolygons; i++)
+-    {
+-        Polygon* polygon = gpu.GPU3D.RenderPolygonRAM[i];
++    for (int i = 0; i < geometry.RenderNumPolygons; i++)
++    {
++        Polygon* polygon = geometry.RenderPolygonRAM[i];
+ 
+         u32 nverts = polygon->NumVertices;
+         u32 vtop = polygon->VTop, vbot = polygon->VBottom;
+@@ -707,7 +708,7 @@
+         {
+             // if the whole texture attribute matches
+             // the texture layer will also match
+-            Polygon* prevPolygon = gpu.GPU3D.RenderPolygonRAM[i - 1];
++            Polygon* prevPolygon = geometry.RenderPolygonRAM[i - 1];
+             foundVariant = prevPolygon->TexParam == polygon->TexParam
+                 && prevPolygon->TexPalette == polygon->TexPalette
+                 && (prevPolygon->Attr & 0x30) == (polygon->Attr & 0x30)
+@@ -917,7 +918,7 @@
+         glBufferSubData(GL_TEXTURE_BUFFER, 0, numSetupIndices*4*2, YSpanIndices.data());
+ 
+         glBindBuffer(GL_SHADER_STORAGE_BUFFER, RenderPolygonMemory);
+-        glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, gpu.GPU3D.RenderNumPolygons*sizeof(RenderPolygon), RenderPolygons);
++        glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, geometry.RenderNumPolygons*sizeof(RenderPolygon), RenderPolygons);
+         // we haven't accessed image data yet, so we don't need to invalidate anything
+     }
+ 
+@@ -935,7 +936,7 @@
+ 
+     MetaUniform meta;
+     meta.DispCnt = gpu.GPU3D.RenderDispCnt;
+-    meta.NumPolygons = gpu.GPU3D.RenderNumPolygons;
++    meta.NumPolygons = geometry.RenderNumPolygons;
+     meta.NumVariants = numVariants;
+     meta.AlphaRef = gpu.GPU3D.RenderAlphaRef;
+     {
+@@ -995,7 +996,7 @@
+     bool wbuffer = false;
+     if (numYSpans > 0)
+     {
+-        wbuffer = gpu.GPU3D.RenderPolygonRAM[0]->WBuffer;
++        wbuffer = geometry.RenderPolygonRAM[0]->WBuffer;
+ 
+         glUseProgram(ShaderClearIndirectWorkCount);
+         glDispatchCompute((numVariants+31)/32, 1, 1);
+@@ -1008,7 +1009,7 @@
+ 
+         // bin polygons
+         glUseProgram(ShaderBinCombined);
+-        glDispatchCompute(((gpu.GPU3D.RenderNumPolygons + 31) / 32), ScreenWidth/CoarseTileW, ScreenHeight/CoarseTileH);
++        glDispatchCompute(((geometry.RenderNumPolygons + 31) / 32), ScreenWidth/CoarseTileW, ScreenHeight/CoarseTileH);
+         glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT | GL_COMMAND_BARRIER_BIT);
+ 
+         // calculate list offsets

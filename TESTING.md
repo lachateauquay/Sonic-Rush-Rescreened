@@ -16,6 +16,8 @@ ninja -C build/recomp/arm64-v8a -j 8 nds_runner
 python recomp/package_picker.py android arm64-v8a --keystore path/to/maintained-key.jks
 ```
 
+For Windows GCC PGO, use `--pgo generate` and `--pgo use` with the same compiler, source, generated banks and `--output` directory. Use `--runtime-only` for the final ROM-picker payload. Record the generated bank digest, training route, held-out comparison, and the SHA-256 of both the tested EXE and the `RushRuntime.exe` entry in the packaged payload. ARM64 uses the NDK compiler profile built with `-TrainPgo` and consumed with `-PgoProfile`.
+
 Outputs are under `build/recomp/rom-picker`. Use `x86_64` for a native x86 Android emulator. Add `--test-install` for a separate Android application and storage directory. The normal package ID is the same as the v0.9.1 public builder output. Updating a builder-generated APK in place requires its original signing key. The separate test package leaves that installation available.
 
 For experimental ARMv7, run the CPython cross-build in Ubuntu or WSL with the Linux Android NDK r29. Pass a dedicated output directory. Use the same release signing key for both APKs.
@@ -61,7 +63,7 @@ python -m unittest recomp.windows.test_builder
 python recomp/check_object_registry.py
 ```
 
-Preparation downloads pinned upstream code, applies the three shader patches and reads the SDK terms from Google’s repository metadata. The packer embeds Python, the shaders, their source and notices. Packaging needs no game data. Review hashes when changing any upstream revision. Only the portable ZIP in `build/recomp/portable` is a player download.
+Preparation reads the SDK terms from Google’s repository metadata. Shader generation uses the maintained sources under `recomp/shader_src`. The packer embeds Python, the shaders, their source and notices. Packaging needs no game data. Review hashes when changing any upstream revision. Only the portable ZIP in `build/recomp/portable` is a player download.
 
 ## Test with a cartridge dump
 
@@ -99,8 +101,8 @@ The synthetic reader and discovery tests run without a cartridge. For a local in
 
 | File | SHA-256 |
 | --- | --- |
-| viewport-art.bin | 4ac227fb0575157c0d76d65a7a88cfbcee22fcd9f82af0d07d75805623c3a650 |
-| lcd-font.bin | 289ec1e3f0b3819f6b8ef5b6fadb7ade16f97352798f5dafd1cfb340c882621c |
+| viewport-art.bin | 594fc34580021db86eb7c4ecf5b8b8fd1df5a6acf21b7b50dd73f19b0925166d |
+| lcd-font.bin | 8dc02bf014eeb6fa727d7418ae449578a080664b5c3bca4d81efa24355d35d1d |
 | desktop-bars.bin | 528a9ed3d18d2cc6801f4e21f183ef643b6cb868f4bec523c24bb480d02bfe3c |
 
 Expect 13,953 placement records, 972 combinations of act, list and type, and 328 list/type IDs. These counts include logic and triggers. They measure inventory, not visual accuracy.

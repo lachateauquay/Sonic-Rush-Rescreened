@@ -18,6 +18,7 @@ SCRIPTS = {
     "runtime_art.py": "recomp/runtime_art.py",
     "viewport_art.py": "recomp/viewport_art.py",
     "desktop/metadata.py": "recomp/desktop/metadata.py",
+    "object_rules.def": "recomp/object_rules.def",
     "animation.py": "recomp/animation.py",
     "cartridge.py": "recomp/cartridge.py",
 }
@@ -157,13 +158,15 @@ def android(abi, config, keystore, test_install=False, armv7_python=None):
     drawable=stage/"res/drawable-nodpi"
     drawable.mkdir(parents=True,exist_ok=True)
     (drawable/"rescreened.png").write_bytes(Path("assets/sonic-rush-rescreened-icon.png").read_bytes())
+    from touch_art import build as build_touch_art
+    build_touch_art(Path("recomp/touch_controls.svg"), drawable)
     resources=stage/"resources.zip"
     run(tools/"aapt2.exe","compile","--dir",stage/"res","-o",resources)
     raw = stage/"raw.apk"
     aligned = stage/"aligned.apk"
     apk = OUT/f"SonicRushRescreened-{stage.name}.apk"
     run(tools/"aapt2.exe","link","--manifest",manifest,"-I",android_jar,
-        "--version-code","902","--version-name","0.9.2-beta","-o",raw,resources)
+        "--version-code","903","--version-name","0.9.3-beta","-o",raw,resources)
     run("jar","uf",raw,"-C",stage,"classes.dex","-C",stage,"assets","-C",stage,"lib")
     run(tools/"zipalign.exe","-f","-P","16","4",raw,aligned)
     password = ["--ks-pass","env:RESCREENED_KEYSTORE_PASSWORD"] if "RESCREENED_KEYSTORE_PASSWORD" in os.environ else []

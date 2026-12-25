@@ -1,0 +1,26 @@
+--- a/src/gpu3d.cpp
++++ b/src/gpu3d.cpp
+@@ -1,3 +1,4 @@
++#include "texture_handoff.hpp"
+ // Bridge between the runner and the vendored melonDS GPU3D device model.
+ // Owns the melonDS::NDS shim instance and implements the shim interfaces
+ // declared in runner/vendor/melonds/{NDS.h, GPU.h, Platform.h} in terms of
+@@ -502,11 +503,17 @@
+     if (gen == g_texture_flat_gen && cloud.asset == g_flat_cloud_asset &&
+         cloud.address == g_flat_cloud_texture)
+         return false;
+-    g_texture_flat_gen = gen;
++    extern uint64_t nds_slot_zero_upload();
++    static rescreened::TextureHandoff handoff;
++    const bool retain = handoff.retain(g_texture_flat_gen, nds_slot_zero_upload(),
++        nds_vramcnt(0), nds_vramcnt(1), nds_vramcnt(2), nds_vramcnt(3), GPU3D.RenderNumPolygons);
++    // Force a fresh check while keeping zero reserved for renderer resets.
++    g_texture_flat_gen = retain ? ~uint64_t{0} : gen;
+     g_flat_cloud_asset = cloud.asset;
+     g_flat_cloud_texture = cloud.address;
+     static u8 fresh[512*1024];
+     nds_vram_copy_texture(fresh);
++    if (retain) std::memcpy(fresh, VRAMFlat_Texture, 0x20000);
+     if (cloud.asset) {
+         std::array<uint8_t, 32 * 32 / 2> pixels{};
+         if (bus_debug_copy(9, cloud.asset, pixels.data(), pixels.size()))

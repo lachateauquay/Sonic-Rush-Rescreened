@@ -1,0 +1,11 @@
+--- a/vendor/melonds/GPU3D_TexcacheOpenGL.cpp
++++ b/vendor/melonds/GPU3D_TexcacheOpenGL.cpp
+@@ -16,6 +16,8 @@
+     const u32 factor = (u32)nds_texture_upscale_factor();
+     glGenTextures(1, &texarray);
+     glBindTexture(GL_TEXTURE_2D_ARRAY, texarray);
++    glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
++    glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+     glTexStorage3D(GL_TEXTURE_2D_ARRAY, 1, GL_RGBA8UI,
+         width * factor, height * factor, layers);
+     return texarray;

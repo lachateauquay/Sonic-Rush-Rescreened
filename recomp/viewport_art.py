@@ -1,6 +1,7 @@
 """Load first sprite frames from the local USA ROM for visual stage spawning."""
 
 import argparse
+import re
 import struct
 from pathlib import Path
 
@@ -13,6 +14,23 @@ else:
 
 
 ROOT = Path(__file__).resolve().parents[1]
+# This file is also imported from the on-device setup ZIP.
+def event_rules():
+    rules = Path(__file__).with_name("object_rules.def")
+    if rules.is_file():
+        source = rules.read_text(encoding="utf8")
+    else:
+        source = __loader__.get_data(str(rules)).decode("utf8")
+    return {name: (int(kind, 16), int(constructor, 16))
+            for name, kind, constructor in re.findall(
+              r"^RUSH_EVENT\((\w+),\s*(0x[\da-f]+),\s*(0x[\da-f]+),\s*\w+\)$",
+              source, re.MULTILINE)}
+
+EVENT_RULES = event_rules()
+MINE = EVENT_RULES["Mine"][0]
+WATER_WHEEL = EVENT_RULES["WaterWheel"][0]
+
+
 FLOOR_SPRING = 0x43
 SPRINGS = frozenset(range(FLOOR_SPRING, 0x4D))
 DASH_PANELS = frozenset({0x5C, 0x5F})
@@ -20,7 +38,7 @@ SPIKES = frozenset(range(0x4D, 0x51))
 BOXES = frozenset({0x30, 0x31})
 LAND = 0x51
 LAND_TYPES = frozenset(range(LAND, LAND+3))
-PISTONS = {0xA0, 0xA1}
+PISTONS = {EVENT_RULES[name][0] for name in ("Piston", "InvertedPiston")}
 MARKER, WALL, SWING = 0x6E, 0x77, 0x7A
 PAWNS = {0: "eggpawn", 1: "eggpawn_m", 3: "egg_lancer", 7: "egg_bishop",
          8: "egg_hammer", 9: "egg_sf", 10: "egg_solid", 13: "gun_hunter",
@@ -37,7 +55,7 @@ ROOM_WALL = 142
 SWITCHES = {0xBE, 0xBF}
 # Idle art only. The USA task takes over position and animation at activation.
 IDLE_ART = {
-    0x7F: ("mine", 0), 0xA0: ("piston", 0), 0xA1: ("piston", 0),
+    MINE: ("mine", 0), **{kind: ("piston", 0) for kind in sorted(PISTONS)},
     0x78: ("iron_ball", 0), 0x81: ("land_unrest", 0), 0x9E: ("special", 0),
     0x58: ("rope", 0), 0x71: ("goalring", 0), 0x85: ("water_jet", 0),
     0x88: ("rail", 1), 0x90: ("sand_slider", 0), 0x91: ("sand_slider", 0),
@@ -246,6 +264,36 @@ def composite(*parts):
     return image
 
 
+def swing_sky_rest(bac, links, angle, sine):
+    """Initial parts from SwingSky_Action_Init and SwingSky_Draw."""
+    palette = [first_frame(bac, i) for i in range(5)]
+    sn, cs = sine[angle], sine[(angle+64)&255]
+    parts = [palette[1], palette[0]]
+    for j in range(links+1):
+        # Guest uses 8.8 world positions and a 20.12 direction table.
+        x = ((sn*32 >> 4) + j*(sn*8 >> 4)) >> 8
+        y = ((cs*32 >> 4) + j*(cs*8 >> 4)) >> 8
+        sprite = palette[2 if (0x38e38e38 >> j) & 1 else 3]
+        if j == links:
+            # The endpoint rotates around its BAC origin by the inverse
+            # direction. Its canvas also accommodates the affine padding.
+            tip = palette[4]
+            w, h, ox, oy = (tip[k] for k in ("w", "h", "ox", "oy"))
+            pixels = bytearray(64*64*4)
+            for row in range(64):
+                for col in range(64):
+                    tx, ty = col-32, row-32
+                    u = ((cs*tx-sn*ty+2048)>>12)+ox
+                    v = ((sn*tx+cs*ty+2048)>>12)+oy
+                    if 0<=u<w and 0<=v<h:
+                        at = (row*64+col)*4
+                        src = (v*w+u)*4
+                        pixels[at:at+4] = tip["rgba"][src:src+4]
+            sprite = dict(w=64, h=64, ox=32, oy=32, rgba=pixels)
+        parts.append(dict(sprite, ox=sprite["ox"]-x, oy=sprite["oy"]-y))
+    return composite(*parts)
+
+
 def idle_pose(bac, image, variant):
     kind, value = variant
     if kind in PISTONS:
@@ -254,7 +302,7 @@ def idle_pose(bac, image, variant):
         direction = -1 if kind == 0xA0 else 1
         return composite(*(dict(shaft, oy=shaft["oy"]-direction*(60+64*i))
                            for i in range(value)), image)
-    if kind == 0x7F:
+    if kind == MINE:
         # Mine_State_Main phase zero. The guest probes terrain for the
         # lower tether, so preview only the body, upper links and shackle.
         def link(anim, index, dy):
@@ -289,7 +337,9 @@ def idle_pose(bac, image, variant):
 
 
 def object_specs():
-    yield 0x82, "gmk_wheel2d", 0, False, False, 2
+    yield WATER_WHEEL, "gmk_wheel2d", 0, False, False, 2
+    yield 0xB5, "gmk_glider", 0, False, False, 0
+    yield 0xBD, "gmk_swing_sky", 0, False, False, 1
     for kind, (name, anim) in IDLE_ART.items():
         yield kind, "gmk_" + name, anim, False, kind == 0xA3, 1 if kind in (0x90, 0x91) else 2
     yield 0xBE, "gmk_switch", 1, False, False, 2
@@ -440,6 +490,12 @@ def placements(archive, stage, suffix, stride, supported):
                 item = struct.unpack_from("<bbBB", data, entry+6)
                 if flags & ~0x3f or item[0] not in (1, 2) or item[2]:
                     raise ValueError(f"Unexpected piston at {stage} {entry}")
+            elif kind == 0xBD:
+                if stage != "z41" or entry != 6748:
+                    continue
+                item = tuple(data[entry+6:entry+12])
+                if flags or item != (18, 0, 0xC4, 0, 0, 0):
+                    raise ValueError(f"Unexpected first SwingSky at {stage} {entry}")
             elif kind in IDLE_ART:
                 if kind == 0xA7:
                     item = struct.unpack_from("<bb", data, entry+6)
@@ -474,7 +530,11 @@ def catalogue_specs(stage):
     providers = {"z1": decoration_specs, "z2": water_specs, "z3": mirage_specs,
                  "z4": carnival_specs, "z5": crisis_specs, "z6": altitude_specs, "z7": deadline_specs}
     decorations = {kind: spec for kind, *spec in providers.get(stage[:2], tuple)()}
-    events = GAMEPLAY_OBJECTS | ({0x82} if stage.startswith("z2") else set()) | ({0x6F} if stage.startswith("z1") else set())
+    events = GAMEPLAY_OBJECTS | ({WATER_WHEEL} if stage.startswith("z2") else set()) | ({0x6F} if stage.startswith("z1") else set())
+    if stage in ("z61", "z62"):
+        events = events | {0xB5}
+    if stage == "z41":
+        events = events | {0xBD}
     return decorations, events
 
 
@@ -518,8 +578,8 @@ def check_constructors(rom):
             raise ValueError(f"Unexpected USA decoration constructor {actual:#x} for {kind:#x}")
     table = base + 0x02364998
     for kinds, constructor in (
-        ({0x7F}, 0x0231CB18), (PISTONS, 0x023129A0),
-        ({0x78}, 0x0230D2A0), ({0x81}, 0x02310130), ({0x82}, 0x0231D5A4), ({0x9E}, 0x02316698),
+        *(({kind}, constructor) for kind, constructor in EVENT_RULES.values() if constructor),
+        ({0x78}, 0x0230D2A0), ({0x81}, 0x02310130), ({0x9E}, 0x02316698),
         ({0x95}, 0x023047F0), ({0xA7}, 0x0230E8E4), ({0xBB, 0xBC}, 0x0231750C),
         ({0x58}, 0x0231479C), ({0x71}, 0x0230B344), ({0x85}, 0x0231BFFC),
         ({0x88}, 0x02313320), ({0x90, 0x91}, 0x02315420), ({0x93}, 0x02313EEC),
@@ -614,7 +674,8 @@ def lcd_rows(menu, settings=None):
                   "U":"99999996","L":"8888888F","K":"99ACA999"})
     extra.update({"W":"99999FF9","I":"72222227","B":"E99E999E","T":"F2222222"})
     extra.update({"M":"9FF99999", "%":"99012499", "H":"999F9999", "G":"6988B996"})
-    masks = {"Z": (31,1,2,2,4,8,8,16,31), "O": (14,17,17,17,17,17,17,17,14),
+    masks = {"H": (17,17,17,17,31,17,17,17,17),
+             "Z": (31,1,2,2,4,8,8,16,31), "O": (14,17,17,17,17,17,17,17,14),
              "S": (15,16,16,16,14,1,1,1,30), "U": (17,17,17,17,17,17,17,17,14),
              "T": (31,4,4,4,4,4,4,4,4), "I": (14,4,4,4,4,4,4,4,14),
              "N": (17,25,25,21,21,19,19,17,17), "B": (30,17,17,17,30,17,17,17,30),
@@ -630,6 +691,8 @@ def lcd_rows(menu, settings=None):
         for caption, legends in settings or (("LCD", ("OFF", "ADAPT", "2 PX", "3 PX", "4 PX", "5 PX", "6 PX")),
                                  ("CAMERA", ("ADAPT", "DS", "CENTER")),
                                  ("ZOOM", ("1.25X", "1.5X", "1.75X", "2X", "1X")),
+                                 ("HUD SIZE", ("1X", "2X")),
+                                 ("PIPE STICK", ("CENTRE", "HOLD POS")),
                                  ("BOSS ZOOM", ("1.04X", "1.09X", "1.14X", "1.19X", "1X")),
                                  ("VOLUME", ("OFF", "20%", "40%", "60%", "80%", "100%")),
                                  ("STICK", ("NORMAL", "LOW", "HIGH")),
@@ -731,7 +794,7 @@ def build(rom, lcd_font=None):
             # The flight crest and the cloud shadows share priority 2
             # behind the glider. Draw the crest first to preserve its
             # normal priority-1 overlap with the priority-2 shadows.
-            if stage == "z61" and not row[1] and kind == 0x97:
+            if stage.startswith("z6") and not row[1] and kind == 0x97:
                 return 0x15
             if 0xDD <= kind <= 0xE0:
                 return kind - 0xC7
@@ -761,6 +824,10 @@ def build(rom, lcd_font=None):
                 data = archive.get(path, zone_archive.get(path))
                 bacs[name] = Bac(maybe_decompress(data) if data is not None else read("/" + path))
             image = first_frame(bacs[name], anim)
+            if name == "gmk_swing_sky":
+                links, angle = variant
+                image = swing_sky_rest(bacs[name], links, angle, sine)
+                variant = 0
             if name in ("gmk_dash_c", "gmk_dash_ct"):
                 overlay = first_frame(bacs[name], anim+1)
                 ox, oy = (max(image[k], overlay[k]) for k in ("ox", "oy"))
@@ -838,6 +905,8 @@ def build(rom, lcd_font=None):
             variant = None
             if obj and kind in PISTONS:
                 variant = kind, item[0]
+            elif obj and kind == 0xBD:
+                variant = min(19, max(3, item[0] or 9)), item[2] or 0xD0
             elif obj and kind in (0x78, 0x7F, 0x90, 0x95, 0x9E, 0xA4, 0xA5, 0xA7, 0xBB, 0xBC):
                 variant = kind, item if kind == 0xA7 else flags
             frame = resolve(spec, item if obj and kind == 0x30 else None, variant=variant)
@@ -931,7 +1000,20 @@ def build(rom, lcd_font=None):
         menu = Bac(read("/act/mnu_opti_eng.bac"))
         lcd_font.write_bytes(pause_font(sound, (*range(1, 17), *range(18, 37)), bits=8) +
                              b"".join(lcd_rows(menu)))
-    return b"VP12" + struct.pack("<I", len(frames)) + b"".join(frames) + b"".join(maps) + font
+    # All map icon frames are static. A culled animator may never have
+    # uploaded its OBJ tiles, so derive the same art directly from the ROM.
+    map_icons = Bac(read("/act2/zmap/zmap_map_icon.bac"))
+    map_frames = []
+    for index, animation in enumerate(map_icons.animations):
+        if len(animation.frames) != 1:
+            raise ValueError("Expected one frame for each USA map icon")
+        priority = 2 if 20 <= index <= 22 else 3
+        frame = bytes(pack_frame(first_frame(map_icons, index), False, False, priority))
+        map_frames.append(frames.setdefault(frame, len(frames)))
+    if len(map_frames) != 32:
+        raise ValueError("Expected 32 USA map icon animations")
+    return (b"VP12" + struct.pack("<I", len(frames)) + b"".join(frames) + b"".join(maps)
+            + font + struct.pack("<32H", *map_frames))
 
 
 if __name__ == "__main__":

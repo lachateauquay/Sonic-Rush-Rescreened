@@ -1,124 +1,69 @@
-"""Shared Android hooks for both PC and on-device USA translation."""
+"""USA ARM9 presentation hooks indexed by guest instruction address.
+
+Some instructions sit inside translated basic blocks rather than dispatch
+entries. Keep their pinned instruction anchors until the translator offers
+instruction-site extension hooks. Numbered bank paths are not an ABI.
+"""
+from collections import defaultdict
+import re
 
 
-def patch_banks(directory):
-    def replace(old, new):
-        nonlocal text
-        if text.count(old) != 1:
-            raise ValueError(old)
-        text = text.replace(old, new)
-
-    patch_pause_menu(directory)
-    patch_options_sound(directory)
-
-    # The transform movie normally alternates two clamped camera targets.
-    # Substitute only the local target Y inside G3i_LookAt_, after its load.
-    entry = directory / "sonic_arm9_main_00.c"
-    code = entry.read_text(encoding="utf8")
-    anchor = "    g_cpu.R[6] = _v_02004518;"
-    if "android_transform_camera(" not in code:
-        assert code.count(anchor) == 1
-        entry.write_text(code.replace(anchor, anchor + """
-    if (g_cpu.R[14] == 0x022DFB18u || g_cpu.R[14] == 0x022DFC24u) {
-        extern void android_transform_camera(unsigned*);
-        android_transform_camera(g_cpu.R);
-    }"""), encoding="utf8", newline="\n")
-
-    # USA SceneChange_ToStage, after its literal loads and yield check.
-    entry = directory / "sonic_arm9_main_15.c"
-    code = entry.read_text(encoding="utf8")
-    anchor = "    uint32_t _bxt_02055184 = g_cpu.R[12];"
-    if "android_story_entry(" not in code:
-        assert code.count(anchor)==1
-        entry.write_text(code.replace(anchor,
-            "    { extern void android_story_entry(unsigned*); android_story_entry(g_cpu.R); }\n" + anchor),
-            encoding="utf8", newline="\n")
-
-    # USA TalkDemo_CreateForZoneMap, before any script-dependent initialization.
-    entry = directory / "sonic_arm9_main_18.c"
-    text = entry.read_text(encoding="utf8")
-    if "android_map_script(" not in text:
-        mark = "L_02060EA0:"
-        replace(mark, mark + "\n    { extern void android_map_script(void); android_map_script(); }")
-        entry.write_text(text, encoding="utf8", newline="\n")
-
-    # USA StageObj_Draw3DEx, after the yield check. Only the temporary
-    # presentation coordinates change. Keep the cell observer read-only.
-    entry = directory / "sonic_arm9_main_19.c"
-    text = entry.read_text(encoding="utf8")
-    original = text
-    marker = "    uint32_t _b_0206A0AC = g_cpu.R[13];"
-    if "android_hand_projection(" not in text:
-        replace(marker, """    { extern void android_hand_projection(unsigned*);
-      android_hand_projection(g_cpu.R); }
-""" + marker)
-    if "android_crane_frustum(" not in text:
-        mark = "    uint32_t _cyc_0206A79C = 1u;"
-        replace(mark, """    { extern void android_crane_frustum(const unsigned*);
-      android_crane_frustum(g_cpu.R); }
-""" + mark)
-    if text != original:
-        entry.write_text(text, encoding="utf8", newline="\n")
-
-    # Observe the USA banks at instruction boundaries, before LCD rejection.
-    for bank, sites in (("main_09", ("02032E68", "020329E8")),
-                        ("replay_main_01", ("02032E68",)),
-                        ("main_19", ("0206A0AC", "0206B044", "0206B608")),
-                        ("overlay_coverage_04", ("02343624",)),
-                        ("overlay_hot_00", ("02316BA0", "023168A4", "023078F4", "02307A80")),
-                        ("replay_overlay1_00", ("023078F4", "02307A80")),
-                        ("water_palace_00", ("02307ADC", "023078F4", "02307A80")),
-                        ("overlay_hot_03", ("02355B20",))):
-        source = directory / f"sonic_arm9_{bank}.c"
-        text = source.read_text(encoding="utf8")
-        original = text
-        for site in sites:
-            mark = f"L_{site}:"
-            call = f"android_cell(0x{site}u, g_cpu.R);"
-            if call not in text:
-                replace(mark, mark + "\n    { extern void android_cell(unsigned,const uint32_t*); " + call + " }")
-        if text != original:
-            source.write_text(text, encoding="utf8", newline="\n")
+CELL_SITES = {
+    "020329E8": 1, "02032E68": 2, "0206A0AC": 1, "0206B044": 1, "0206B608": 1,
+    "02343624": 1, "0235AB48": 1, "0235ABB8": 1, "0235BF00": 1, "02316BA0": 1,
+    "023168A4": 1, "023078F4": 3, "02307A80": 3, "02307ADC": 1, "02355B20": 1,
+}
+SPECIAL_SITES = ("02004518", "02055184", "02060EA0", "0206A0AC", "0206A79C",
+                 "02055D54", "02036E90", "0230BABC", "0230BAC0")
 
 
-def patch_pause_menu(directory):
-    # USA PauseMenu_Create reads work->flags before laying out its rows.
-    # Enable the native Quit row for first visits, including special stages.
-    # Keep StoryProgress_IsStageNew and the emerald checks intact elsewhere.
-    anchor = "    g_cpu.R[0] = _v_02055D54;"
-    # Translation can split functions into different numbered files.
-    matches = [p for p in directory.glob("sonic_arm9_main_*.c")
-               if anchor.encode() in p.read_bytes()]
-    if len(matches) != 1:
-        raise ValueError("USA pause menu flags load missing or ambiguous")
-    entry = matches[0]
-    code = entry.read_text(encoding="utf8")
-    if code.count(anchor) != 1:
-        raise ValueError("Ambiguous USA pause menu flags load")
-    if "_v_02055D54 |= 2u;" not in code:
-        entry.write_text(code.replace(anchor, """    if (!(_v_02055D54 & 2u)) {
+def instruction_files(directory, expected):
+    pattern = re.compile(rb"^L_(" + b"|".join(site.encode() for site in sorted(expected)) + rb"):", re.M)
+    found = defaultdict(list)
+    for path in directory.glob("sonic_arm9_*.c"):
+        for match in pattern.finditer(path.read_bytes()):
+            found[match[1].decode()].append(path)
+    for site, count in expected.items():
+        if len(found[site]) != count:
+            raise ValueError(f"Expected {count} USA ARM9 sites at {site}, found {len(found[site])}")
+    return found
+
+
+def insert(path, site, anchor, marker, edit):
+    text = path.read_text(encoding="utf8")
+    start = text.index(f"L_{site}:")
+    next_label = text.find("\nL_", start)
+    end = len(text) if next_label < 0 else next_label
+    block = text[start:end]
+    if block.count(anchor) != 1:
+        raise ValueError(f"Unexpected translated instruction at {site}")
+    if marker not in block:
+        path.write_text(text[:start] + block.replace(anchor, edit(anchor)) + text[end:],
+                        encoding="utf8", newline="\n")
+
+
+def pause_hook(path):
+    # The original LDRH reads work->flags. Preserve the load and set the
+    # native Quit row bit before layout, limited to this instruction.
+    insert(path, "02055D54", "    g_cpu.R[0] = _v_02055D54;", "_v_02055D54 |= 2u;",
+           lambda anchor: """    if (!(_v_02055D54 & 2u)) {
         _v_02055D54 |= 2u;
         bus_write_u16(_ea_02055D54, (uint16_t)_v_02055D54);
     }
-""" + anchor), encoding="utf8", newline="\n")
+""" + anchor)
 
 
-def patch_options_sound(directory):
-    # USA Task_RunMain tail-calls Task_RunList. Its normal BX LR can
-    # tail-call SysSound_PlaySE instead, preserving LR and the guest stack.
-    # Never do this for the VBlank list, which shares the same epilogue.
-    anchor = "    uint32_t _bxt_02036E90 = g_cpu.R[14];"
-    matches = []
-    for source in directory.glob("sonic_arm9_main_*.c"):
-        code = source.read_text(encoding="utf8")
-        if anchor in code:
-            matches.append((source, code))
-    if len(matches) != 1 or matches[0][1].count(anchor) != 1:
-        raise ValueError("Missing unique USA task list return")
-    entry, code = matches[0]
-    if "rush_take_option_sound(" in code:
-        return
-    entry.write_text(code.replace(anchor, anchor + """
+def patch_pause_menu(directory):
+    pause_hook(instruction_files(directory, {"02055D54": 1})["02055D54"][0])
+
+
+def patch_banks(directory):
+    sites = instruction_files(directory, dict.fromkeys(SPECIAL_SITES, 1) | CELL_SITES)
+    pause_hook(sites["02055D54"][0])
+    # Task_RunMain may tail-call the guest sound routine from BX LR.
+    # The VBlank list shares the epilogue and must keep its normal return.
+    insert(sites["02036E90"][0], "02036E90", "    uint32_t _bxt_02036E90 = g_cpu.R[14];",
+           "rush_take_option_sound(", lambda anchor: anchor + """
     if (_bxt_02036E90 == 0x02000BE4u) {
         extern int rush_take_option_sound(void);
         int cue = rush_take_option_sound();
@@ -126,4 +71,39 @@ def patch_options_sound(directory):
             g_cpu.R[0] = (unsigned)cue;
             _bxt_02036E90 = 0x02052105u;
         }
-    }"""), encoding="utf8", newline="\n")
+    }""")
+    # Replace the transform's local target Y after the translated load.
+    insert(sites["02004518"][0], "02004518", "    g_cpu.R[6] = _v_02004518;",
+           "android_transform_camera(", lambda anchor: anchor + """
+    if (g_cpu.R[14] == 0x022DFB18u || g_cpu.R[14] == 0x022DFC24u) {
+        extern void android_transform_camera(unsigned*);
+        android_transform_camera(g_cpu.R);
+    }""")
+    # SceneChange_ToStage, after its yield check and before its branch.
+    insert(sites["02055184"][0], "02055184", "    uint32_t _bxt_02055184 = g_cpu.R[12];",
+           "android_story_entry(", lambda anchor:
+           "    { extern void android_story_entry(unsigned*); android_story_entry(g_cpu.R); }\n" + anchor)
+    # TalkDemo_CreateForZoneMap, before script-dependent initialization.
+    insert(sites["02060EA0"][0], "02060EA0", "L_02060EA0:", "android_map_script(",
+           lambda anchor: anchor + "\n    { extern void android_map_script(void); android_map_script(); }")
+    # StageObj_Draw3DEx: the observer samples before LCD rejection. Only
+    # the placement hooks, which run after the yield check, modify registers.
+    insert(sites["0206A0AC"][0], "0206A0AC", "    uint32_t _b_0206A0AC = g_cpu.R[13];",
+           "android_hand_projection(", lambda anchor: """    { extern void android_hand_projection(unsigned*);
+      android_hand_projection(g_cpu.R); }
+""" + anchor)
+    insert(sites["0206A79C"][0], "0206A79C", "    uint32_t _cyc_0206A79C = 1u;",
+           "android_crane_frustum(", lambda anchor: """    { extern void android_crane_frustum(const unsigned*);
+      android_crane_frustum(g_cpu.R); }
+""" + anchor)
+    # SpecialStage_State_PlayDraw brackets the guest's active-effects draw.
+    # The current camera has already been applied at both sites.
+    for site, entering in (("0230BABC", 1), ("0230BAC0", 0)):
+        call = f"android_special_reticles({entering});"
+        insert(sites[site][0], site, f"    uint32_t _cyc_{site} = 1u;", call,
+               lambda anchor: "    { extern void android_special_reticles(int); " + call + " }\n" + anchor)
+    for site in CELL_SITES:
+        call = f"android_cell(0x{site}u, g_cpu.R);"
+        for path in sites[site]:
+            insert(path, site, f"L_{site}:", call, lambda anchor:
+                   anchor + "\n    { extern void android_cell(unsigned,const uint32_t*); " + call + " }")

@@ -3,12 +3,17 @@
 #include <cmath>
 #include <cstdint>
 #include "layout.hpp"
+#include "../special_stage_prompt.hpp"
 
 namespace desktop {
-// Left-click-and-drag stylus mapping for Windows special stages.
+// Mouse, touch and pen share one emulated stylus.
 // The 192-row special canvas centers the native 256x192 DS viewport inside
 // wider panoramas, while the half-pipe vanishing point sits at (128, 45).
-class SpecialMouse {
+class PointerStylus {
+public:
+    enum Mode { Disabled, Menu, SpecialIntro, SpecialTrack };
+
+private:
     static constexpr int W = 256, H = 192;
     static constexpr int pipeCenterX = 128, pipeCenterY = 45;
     int cols_ = W, rows_ = H, clientW_ = 0, clientH_ = 0;
@@ -16,8 +21,7 @@ class SpecialMouse {
     int tapX_ = 0, tapY_ = 0;
     int tapFrames_ = 0;
     bool menu_ = false;
-    bool enabled_ = false;
-    bool intro_ = false;
+    Mode mode_ = Disabled;
     bool active_ = false;
     bool released_ = true;
     bool repress_ = false;
@@ -33,28 +37,37 @@ class SpecialMouse {
         if (requireInside && (rx < 0 || rx >= layout.cw || ry < 0 || ry >= layout.ch))
             return false;
         const int lx = int(std::floor((double(rx) + 0.5) * cols_ / layout.cw));
-        const int ly = std::clamp(int(std::floor((double(ry) + 0.5) * rows_ / layout.ch)), 0, H - 1);
+        const int ly = int(std::floor((double(ry) + 0.5) * rows_ / layout.ch));
         const int left = (cols_ - W) / 2;
-        if (intro_) {
-            // In the composed intro the prompt is resized from the native
-            // touch LCD rectangle (8, 69, 116, 113).
-            const int promptLeft = (left + 126) / 2 - 36;
-            const int x = lx - promptLeft, y = ly - 126;
-            if (requireInside && (x < 0 || x >= 72 || y < 0 || y >= 65))
+        if (mode_ == Menu) {
+            // Extended panels use normalized coordinates for the shared
+            // compositor. Wide 192-row panels retain a centered DS grid.
+            const int x = rows_ > H ? lx * W / cols_ : lx - left;
+            if (lx < 0 || lx >= cols_ || x < 0 || x >= W || ly < 0 || ly >= rows_)
                 return false;
-            dsX = 8 + std::clamp(x, 0, 71) * 116 / 72;
-            dsY = 69 + std::clamp(y, 0, 64) * 113 / 65;
+            dsX = x;
+            dsY = ly * H / rows_;
+            return true;
+        }
+        const int trackY = std::clamp(ly, 0, H - 1);
+        if (mode_ == SpecialIntro) {
+            using Prompt=special_stage::PromptRect;
+            const int x=lx-Prompt::left(cols_), y=trackY-Prompt::top;
+            if(requireInside && (unsigned(x)>=Prompt::width || unsigned(y)>=Prompt::height))
+                return false;
+            dsX=Prompt::sourceX+std::clamp(x,0,Prompt::width-1)*Prompt::sourceWidth/Prompt::width;
+            dsY=Prompt::sourceY+std::clamp(y,0,Prompt::height-1)*Prompt::sourceHeight/Prompt::height;
             return true;
         }
         const int rawX = lx - left;
         if (rawX >= 0 && rawX < W) {
             dsX = rawX;
-            dsY = ly;
+            dsY = trackY;
             return true;
         }
-        if (ly <= pipeCenterY) {
+        if (trackY <= pipeCenterY) {
             dsX = std::clamp(rawX, 0, W - 1);
-            dsY = ly;
+            dsY = trackY;
             return true;
         }
         // Preserve the cursor's true 2D angle around the pipe center when
@@ -62,7 +75,7 @@ class SpecialMouse {
         const int boundX = rawX < 0 ? 0 : W - 1;
         const double scale = double(boundX - pipeCenterX) / double(rawX - pipeCenterX);
         dsX = boundX;
-        dsY = std::clamp(int(std::lround(pipeCenterY + scale * (ly - pipeCenterY))),
+        dsY = std::clamp(int(std::lround(pipeCenterY + scale * (trackY - pipeCenterY))),
                          pipeCenterY, H - 1);
         return true;
     }
@@ -82,20 +95,19 @@ public:
         clientH_ = clientH;
     }
 
-    void setView(bool enabled, bool intro, int cols, int rows, int clientW, int clientH, bool menu) {
-        enabled_ = enabled;
-        intro_ = intro;
+    void setView(Mode mode, int cols, int rows, int clientW, int clientH, bool menu) {
+        if (mode_ != mode)
+            cancel();
+        mode_ = mode;
         cols_ = cols;
         rows_ = rows;
         clientW_ = clientW;
         clientH_ = clientH;
         menu_ = menu;
-        if (!enabled_)
-            cancel();
     }
 
     bool onDown(int x, int y) {
-        if (!enabled_)
+        if (mode_ == Disabled)
             return false;
         int dx = 0, dy = 0;
         if (!mapPoint(x, y, true, dx, dy))
@@ -128,11 +140,11 @@ public:
         return wasHolding;
     }
 
-    unsigned poll(unsigned keys) {
-        if (!enabled_) {
-            cancel();
+    unsigned poll(unsigned keys, bool* pressed = nullptr) {
+        if (pressed)
+            *pressed = false;
+        if (mode_ == Disabled)
             return keys;
-        }
         if (keys & (1u << 28))
             return keys;
         if (!active_)
@@ -147,9 +159,12 @@ public:
         }
         int dsX = 0, dsY = 0;
         if (!mapPoint(tapX_, tapY_, false, dsX, dsY)) {
-            cancel();
+            if (released_)
+                cancel();
             return keys;
         }
+        if (pressed)
+            *pressed = tapFrames_ == 3;
         if (tapFrames_ > 0)
             --tapFrames_;
         if (released_ && tapFrames_ == 0)

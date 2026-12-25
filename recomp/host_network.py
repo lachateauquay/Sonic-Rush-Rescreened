@@ -2,6 +2,8 @@
 from hashlib import sha256
 
 WIFI_SHA256 = "acb0b3e26861d1a73a0f09e5f1c021440f6df056346a65b40609c104fb2ea104"
+# Unmodified ndsrecomp f6f13677, before the desktop transport patches.
+UPSTREAM_WIFI_SHA256 = "b91e4afbc190de2af6c96135119f6166e0554f187b7053bb3fd43d56a8926902"
 HOST_SOURCES = ("src/wifi_net.cpp", "src/net/net_replay.cpp",
                 "vendor/melonds/net/Net.cpp", "vendor/melonds/net/PacketDispatcher.cpp",
                 "vendor/melonds/net/Net_Slirp.cpp")
@@ -10,7 +12,7 @@ HOST_SOURCES = ("src/wifi_net.cpp", "src/net/net_replay.cpp",
 def offline_bridge(source):
     # Preserve the actual scheduler, MMIO, firmware, IRQ and guard implementation.
     # The unmodified wifi_net.cpp remains available to the full configuration.
-    if sha256(source.encode()).hexdigest() != WIFI_SHA256:
+    if sha256(source.encode()).hexdigest() not in (WIFI_SHA256, UPSTREAM_WIFI_SHA256):
         raise ValueError("Review the Wi-Fi device boundary for this runner revision")
 
     def section(start, end):

@@ -1,0 +1,25 @@
+--- a/vendor/melonds/GPU3D_Soft.h
++++ b/vendor/melonds/GPU3D_Soft.h
+@@ -46,6 +46,13 @@
+     void SetupRenderThread(GPU& gpu);
+     void EnableRenderThread();
+     void StopRenderThread();
++public:
++    void RenderTile(const GPU& gpu, Polygon** list, int n) {
++        ClearBuffers(gpu);
++        RenderPolygons(gpu,false,list,n);
++    }
++    void RenderTileRows(const GPU& gpu, Polygon** list, int n, int first, int end);
++private:
+ private:
+     friend void GPU3D::DoSavestate(Savestate* file) noexcept;
+     // Notes on the interpolator:
+@@ -132,7 +139,7 @@
+         {
+             x -= x0;
+             this->x = x;
+-            if (xdiff != 0 && !linear)
++            if (xdiff != 0)
+             {
+                 s64 num = ((s64)x * w0n) << shift;
+                 s32 den = (x * w0d) + ((xdiff-x) * w1d);

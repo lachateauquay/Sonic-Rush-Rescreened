@@ -1,3 +1,6 @@
+#include "special_stage_prompt.hpp"
+#include "rom_symbols.hpp"
+#include "menu_composer.hpp"
 extern const uint32_t* android_map_portrait(int,int&);
 extern const uint32_t* android_map_landscape(int&,int&,const uint32_t*&);
 extern bool android_world_black();
@@ -74,7 +77,7 @@ class SingleScreen {
         // Keep the previous page through gaps between the native animation tasks.
         constexpr unsigned stride=0x1c;
         std::array<uint32_t,256*stride/4> tasks{};
-        if(!bus_debug_copy(9,0x022b49a8,reinterpret_cast<uint8_t*>(tasks.data()),
+        if(!bus_debug_copy(9,guest::usaRev0.tasks.address,reinterpret_cast<uint8_t*>(tasks.data()),
                            sizeof(tasks))) return;
         for(unsigned offset=0;offset<tasks.size();offset+=stride/4) {
             const unsigned update=tasks[offset+2]&~1u;
@@ -132,140 +135,22 @@ class SingleScreen {
         }
     }
 
-    static uint32_t fadeFromWhite(uint32_t color,unsigned opacity) {
-        auto mix=[&](unsigned v){return 255u-((255u-(v&255))*opacity>>4);};
-        return 0xff000000u|(mix(color>>16)<<16)|(mix(color>>8)<<8)|mix(color);
-    }
     int carouselRows=0;
     int fadeStep=0;
     void carousel(const uint32_t* art,int pitch,const uint32_t* fg,const uint32_t* top,int width) {
-        // Give the orbit its full source span. Place the large portrait
-        // behind it, using BG0 ownership instead of a rectangular crop.
-        mapWidth=std::max(432,width);
-        carouselRows=menuRows*mapWidth/width;
-        const int footer=carouselRows-50;
-        const int portraitWidth=mapWidth-192;
-        menuCenter=mapWidth-W/2;
-        menuTop=(footer-H)/2;
-        auto* out=mapCanvas.data();
-        if(!fadeStep) {
-            for(int y=16;y<H;y+=16) for(int x=16;x<pitch;x+=16)
-                if(((art[y*pitch+x]>>24)&31)==1 && (art[y*pitch+x]&0xffffffu)<0xe0e0e0u)
-                    fadeStep=1;
-            if(!fadeStep) {
-                std::fill_n(out,mapWidth*carouselRows,0xffffffffu);
-                return;
-            }
-        } else fadeStep=std::min(16,fadeStep+1);
-
-        // Hide the first portrait scanline under the ticker's lower rule.
-        constexpr int bannerHeight=35, orbit=96, orbitY=88;
-        const int portraitHeight=std::min(footer-bannerHeight+1,portraitWidth*H/W);
-        const int bannerTop=footer-portraitHeight-bannerHeight+1;
-        // PlayerSelectMenu_BrightnessFade_Main fades both LCDs. The portrait,
-        // models and prompt already carry it. Only our generated art needs it.
-        const unsigned master=nds_gpu2d_read(0x0400006c,2);
-        const unsigned brighten=fadeStep==16 && (master>>14)==1 ? std::min(16u,master&31) : 0;
-        auto distanceSquared=[](int x,int y) { return x*x+y*y; };
-        for(int y=0;y<carouselRows;y++) {
-            const int sy=H-1-(footer-1-y)*H/portraitHeight;
-            const int ry=y-menuTop-orbitY;
-            for(int x=0;x<mapWidth;x++) {
-                const int rx=x-menuCenter;
-                const int radius=distanceSquared(rx,ry);
-                // A common field of speed stripes and concentric rings
-                // connects the portrait, orbit and original selector.
-                const int band=(x+y/2)%48;
-                uint32_t color=band<24?0xff009ae3:0xff008adb;
-                if((x+y)%6==0 && y%3==0) color=0xff30bafb;
-                if(radius<164*164) color=band<24?0xff0061c3:0xff0059ba;
-                if(radius<152*152) color=0xff00d3fb;
-                if(radius<147*147) color=0xfffbfbfb;
-                if(radius<139*139) color=band<24?0xff103482:0xff102860;
-                if(radius<121*121 && (x+y)%6==0 && y%3==0) color=0xff18499a;
-                const int strip=y-bannerTop;
-                if(strip>=0 && strip<bannerHeight) {
-                    const int col=(pitch-W)/2+(x%W);
-                    const bool ink=art[strip*pitch+col]&0x80000000u;
-                    color=(strip<4 || strip>=30 || ink)?0xfffbfbfb:0xff081031;
-                }
-                if(radius<(orbit+6)*(orbit+6)) color=0xff008acb;
-                if(radius<(orbit+3)*(orbit+3)) color=0xfffbfbfb;
-                if(radius<orbit*orbit) color=0xff00bafb;
-                if(radius<70*70) color=0xff0069ba;
-                if(radius<60*60) color=0xff009adb;
-                if(y>=footer) color=y==footer?0xfffbfbfb:y<footer+4?0xff00d3fb:
-                    (x+y)%6==0 && y%3==0?0xff183470:0xff102458;
-                if(brighten) color=fadeFromWhite(color,16-brighten);
-                // BG0 stops at the native LCD boundary. Pin that edge
-                // to the canvas so sliding art exits through the bezel.
-                const int sx=(pitch-W)/2+x*H/portraitHeight;
-                if(y<footer && strip>=bannerHeight && radius>=(orbit+6)*(orbit+6) && unsigned(sy)<H && unsigned(sx)<unsigned(pitch)) {
-                    const auto pixel=art[sy*pitch+sx];
-                    if(((pixel>>24)&31)==1) color=pixel|0xff000000u;
-                }
-                out[y*mapWidth+x]=color;
-            }
-        }
-        // Preserve the cartridge's localized prompt, including its border.
-        for(int y=154;y<182;y++) for(int x=4;x<252;x++) {
-            const int inset=std::max(0, std::abs(2*y-335)/2-3);
-            if(x>=4+inset && x<252-inset)
-                out[(footer+13+y-154)*mapWidth+mapWidth/2-128+x]=top[y*W+x];
-        }
-        // Only move Back when its border is actually visible. A moving
-        // hand can cross the same rectangle while the icon is hidden.
-        bool back=true;
-        for(int y=83;y<101;y++)
-            if((fg[y*W+8]&0xffffffu)!=0 || !(fg[y*W+8]>>24)) back=false;
-        for(int y=0;y<H;y++) for(int x=0;x<W;x++) {
-            auto pixel=fg[y*W+x];
-            if(!(pixel>>24)) continue;
-            bool icon=back && x>=8 && x<40 && y>=76 && y<108;
-            // Mask the orbiting models at the inner rim. The lower
-            // navigation bar and relocated Back button sit above the rim.
-            const bool selector=y>=148 && std::abs(x-W/2)<=76;
-            if(!icon && !selector && distanceSquared(x-W/2,y-orbitY)>=orbit*orbit) continue;
-            int dx=icon?x+6:menuCenter+x-128;
-            int dy=icon?carouselRows-116+y:menuTop+y;
-            out[dy*mapWidth+dx]=pixel;
-        }
-        if(fadeStep<16) for(int i=0;i<mapWidth*carouselRows;i++)
-            out[i]=fadeFromWhite(out[i],fadeStep);
+        const auto layout=menu::carouselLayout(width,menuRows);
+        mapWidth=layout.width;
+        carouselRows=layout.rows;
+        menuCenter=layout.center;
+        menuTop=layout.top;
+        menu::composeCarousel(art,pitch,fg,top,layout,nds_gpu2d_read(0x0400006c,2),
+                              fadeStep,mapCanvas.data());
     }
     int previous=-1;
     static constexpr int maxMapWidth=448;
     std::vector<uint32_t> mapCanvas=std::vector<uint32_t>(maxMapWidth*menuRows/H*336);
     int mapWidth=0;
 
-    static void openingFrame(const uint32_t* src,uint32_t* out,int span) {
-        const int margin=(span-W)/2;
-        auto solid=[&](int x,uint32_t c) {
-            for(int y=0;y<H;++y) if(src[y*W+x]!=c) return false;
-            return true;
-        };
-        const auto bg=src[W/2];
-        int left=margin,gap=0;
-        if(solid(W/2,bg) && solid(W/2-1,bg)) {
-            // The two figures enter together. Close the extra space as
-            // they move inward, before ink reaches the central seam.
-            int clear=0;
-            while(clear<W/2 && solid(clear,bg) && solid(W-1-clear,bg)) ++clear;
-            int middle=0;
-            while(middle<W/2 && solid(W/2+middle,bg) && solid(W/2-1-middle,bg)) ++middle;
-            if(clear+middle) left=margin*clear/(clear+middle);
-            gap=span-W-2*left;
-        } else {
-            // Each solo portrait bleeds into just one edge.
-            const bool blankLeft=solid(0,bg),blankRight=solid(W-1,bg);
-            if(blankLeft!=blankRight) left=blankLeft?span-W:0;
-        }
-        for(int y=0;y<H;++y,src+=W,out+=span) {
-            std::fill_n(out,span,bg);
-            std::copy_n(src,W/2,out+left);
-            std::copy_n(src+W/2,W/2,out+left+W/2+gap);
-        }
-    }
     void overlay(const uint32_t* src,int pitch,int w,int h,int dx,int dy,int dw,int dh,
                  uint32_t key=0,uint32_t* output=nullptr,int stride=W) {
         if(!src) return;
@@ -274,6 +159,24 @@ class SingleScreen {
             uint32_t pixel=src[(y*h/dh)*pitch+x*w/dw];
             if((pixel>>24) && pixel!=key) output[(dy+y)*stride+dx+x]=pixel;
         }
+    }
+    void bossCounter(const uint32_t* status,int width,uint32_t* out) {
+        // The timer and arena use the native guest grid. Reduce the gauge
+        // footprint on wider canvases with a single uniform scale.
+        const int w=74-std::clamp((width-W)/6,0,14);
+        const int h=(47*w+49)/98;
+        overlay(status+81*W+18,W,98,47,width-w-3,3,w,h,0xff696969u,out,width);
+    }
+    void extendBossFrame(const uint32_t* source,int width) {
+        const int left=(width-W)/2;
+        for(int y=0;y<H;++y) {
+            const auto* src=source+y*W;
+            auto* row=mapCanvas.data()+y*width;
+            std::fill_n(row,left,src[0]);
+            std::copy_n(src,W,row+left);
+            std::fill(row+left+W,row+width,src[W-1]);
+        }
+        mapWidth=width;
     }
     std::vector<uint32_t> promptLayers;
     int promptDelay=0;
@@ -305,7 +208,7 @@ class SingleScreen {
             else std::fill_n(line,span,logo[y*W]);
         }
         const int logoWidth=std::min(158,left+120);
-        const int center=(left+126)/2;
+        const int center=special_stage::PromptRect::centre(span);
         const int logoHeight=logoWidth*116/240;
         // Copy only ink. The striped backing stays at the same phase in
         // both margins and never scales with the lettering.
@@ -329,7 +232,10 @@ class SingleScreen {
             }
         }
         overlay(fg+126,W,130,H,left+126,0,130,H,0,out,span);
-        overlay(native+69*W+8,W,116,113,center-36,126,72,65,0,out,span);
+        using Prompt=special_stage::PromptRect;
+        overlay(native+Prompt::sourceY*W+Prompt::sourceX,W,Prompt::sourceWidth,Prompt::sourceHeight,
+                Prompt::left(span),Prompt::top,Prompt::width,Prompt::height,0,out,span);
+        special_stage::draw_prompt_label(out+Prompt::top*span+Prompt::left(span),span);
     }
 
     // Sample the status LCD before downsampling. A one-source-pixel
@@ -412,7 +318,13 @@ class SingleScreen {
     // ZoneMap_UpdateView stores the character's LCD-relative Q12 position
     // in the same subtask as the map camera. Validate its node backpointer.
     int mapPlayerX=0,mapPlayerY=0;
-    void mapHud(const uint32_t* backdrop,int pitch,int span,bool leaving=false) {
+    void whiteStageCard(int width) {
+        mapSpan=0;
+        mapWidth=width;
+        loadingWhite=true;
+        std::fill_n(mapCanvas.data(),width*H,0xffffffffu);
+    }
+    void mapHud(const uint32_t* backdrop,int pitch,int span,int cardWidth,bool leaving=false) {
         const auto hud=nds_gpu2d_sonic_world_map_hud();
         mapWidth=mapSpan=span;
         auto* out=mapCanvas.data();
@@ -425,11 +337,12 @@ class SingleScreen {
             return;
         }
         const auto* landscape=pitch==span ? android_map_landscape(cameraX,cameraY,corner) : nullptr;
-        // During a white fade the map task can precede the landscape by
-        // several scanouts. Never expose the empty surround around the LCD.
+        // Act Select can briefly return to the map task while the display is
+        // white. Keep the loading and Ready grid through those scanouts, so
+        // the map's different display aspect cannot flash letterbox bars.
         if(!landscape && (backdrop[0]&0xffffff)==0xffffff &&
            std::all_of(backdrop,backdrop+pitch*H,[](uint32_t c){return (c&0xffffff)==0xffffff;})) {
-            std::fill_n(out,span*mapRows,0xffffffffu);
+            whiteStageCard(cardWidth);
             return;
         }
         const int margin=(span-W)/2;
@@ -437,14 +350,15 @@ class SingleScreen {
         // conversation portraits entirely inside the viewport.
         const bool navigating=leaving || scene==SonicScene::ZoneMap;
         const int anchor=navigating ? std::min(margin,span-356) : margin;
-        const int left=std::clamp(cameraX-anchor,0,648-span);
+        const int left=std::clamp(cameraX-anchor,0,menu::mapWorldWidth-span);
         mapX=landscape?cameraX-left:margin;
-        mapY=landscape?std::clamp(cameraY,0,240-H):24;
+        mapY=landscape?std::clamp(cameraY,0,menu::mapWorldRows-H):24;
         const int dx=mapX-(pitch-W)/2;
-        const int begin=std::max(0,dx),end=std::min(span,dx+pitch);
+        const auto [begin,end]=menu::clipMapSpan(dx,pitch,span);
         for(int y=0;y<mapRows;++y) {
             auto* row=out+y*span;
-            if(landscape && y<240) std::copy_n(landscape+y*648+left,span,row);
+            if(landscape && y<menu::mapWorldRows)
+                std::copy_n(landscape+y*menu::mapWorldWidth+left,span,row);
             else std::fill_n(row,span,0xff17142fu);
             if(y>=mapY && y<mapY+H && begin<end) {
                 const auto* source=backdrop+(y-mapY)*pitch;
@@ -462,11 +376,12 @@ class SingleScreen {
             if(scene==SonicScene::ZoneDialog && y>=mapY && y<mapY+H) {
                 int x;
                 if(const auto* art=android_map_portrait(y-mapY,x)) {
-                    // Scale the slide distance, never the artwork. Map scroll
-                    // can leave different amounts of space on the two sides.
-                    const int gap=x<0 ? mapX : span-W-mapX;
-                    const int travel=x<0 ? x : x-(W-80);
-                    const int dest=mapX+x+travel*gap/80;
+                    // Dialogue portraits belong to the presentation edges,
+                    // including their resting frames. Map the travel between
+                    // the edges continuously when a portrait crosses the scene.
+                    constexpr int travel=W-80;
+                    const int inside=std::clamp(x,0,travel);
+                    const int dest=x-inside+inside*(span-80)/travel;
                     for(int i=std::max(0,-dest);i<80 && dest+i<span;++i)
                         if(art[i]) row[dest+i]=art[i];
                 }
@@ -516,6 +431,11 @@ class SingleScreen {
                 }
             }
         }
+        // A panorama can already be published during the same white handoff.
+        // Check after composing HUD and scenery so visible map art keeps its grid.
+        if(navigating && !leaving && (out[0]&0xffffff)==0xffffff &&
+           std::all_of(out,out+span*mapRows,[](uint32_t c){return (c&0xffffff)==0xffffff;}))
+            whiteStageCard(cardWidth);
     }
     void title(const uint32_t* bottom) {
         auto src=bottom+79*W+40;
@@ -554,12 +474,19 @@ public:
         auto* out=mapCanvas.data();
         int width=mapWidth?mapWidth:W;
         if(!mapWidth) std::copy_n(frame?frame:nds_gpu2d_framebuffer(lcd==1),W*H,out);
-        pauseHints(out,width,H,rows,camera,filter,font);
+        const auto master=nds_gpu2d_read(0x0400006c,2);
+        const int strength=std::min(16,int(master&31));
+        const int brightness=master==nds_gpu2d_read(0x0400106c,2) ?
+            (master>>14)==1 ? strength : (master>>14)==2 ? -strength : 0 : 0;
+        pauseHints(out,width,H,rows,camera,filter,font,brightness);
         return mapWidth?frame:out;
     }
     // Regular stages already draw R3 in the world pass. Bosses need all three.
     static void pauseHints(uint32_t* out,int width,int height,int bossRows,int camera,int filter,
-                           const unsigned char* font) {
+                           const unsigned char* font,int brightness=0) {
+        const auto button=rush_hud::pauseColor(0xff0052bd,brightness);
+        const auto background=rush_hud::pauseColor(0xff081031,brightness);
+        const auto ink=rush_hud::pauseColor(0xffffffff,brightness);
         auto tag=[&](int y,const char* text,int shortcut) {
             static constexpr char letters[]="ABCDEFGHIJKLMNOPRSTUVWXYZ0123456789";
             auto advance=[](char c) {
@@ -570,13 +497,13 @@ public:
             for(int j=0;j<14;++j) {
                 auto* line=out+(y+j)*width+width/2+4-size/2;
                 int inset=j==0 || j==13?2:0;
-                for(int x=inset;x<size-inset;++x) line[x]=x<shortcut?0xff0052bd:0xff081031;
+                for(int x=inset;x<size-inset;++x) line[x]=x<shortcut?button:background;
                 if(j<3 || j>=11) continue;
                 int pen=3;
                 for(auto p=text;*p;++p) {
                     auto glyph=std::find(letters,letters+35,*p);
                     int mask=glyph!=letters+35?font[(glyph-letters)*8+j-3]:(*p=='.' && j>=9?3:0);
-                    for(int b=0;b<8;++b) if(mask&(1<<b)) line[pen+b-(*p=='1')]=0xffffffff;
+                    for(int b=0;b<8;++b) if(mask&(1<<b)) line[pen+b-(*p=='1')]=ink;
                     pen+=advance(*p);
                 }
             }
@@ -643,14 +570,22 @@ public:
         if(x<40 || x>=216 || y<126 || y>=152) return keys&4095;
         return keys-(47<<20);
     }
-    const uint32_t* frame(int mode,int& lcd,int effects,uint64_t now,int requestedMapWidth,
-                          int bossZoomRows,int bossOverride=0) {
+    inline static void (*frameProbe)(const SingleScreen&,int,const uint32_t*)=nullptr;
+    [[gnu::noinline]] const uint32_t* frame(int mode,int& lcd,int effects,uint64_t now,int requestedMapWidth,
+                                            int bossZoomRows,int bossOverride=0) {
+        const auto* result=composeFrame(mode,lcd,effects,now,requestedMapWidth,bossZoomRows,bossOverride);
+        if(frameProbe) frameProbe(*this,lcd,result);
+        return result;
+    }
+private:
+    const uint32_t* composeFrame(int mode,int& lcd,int effects,uint64_t now,int requestedMapWidth,
+                                 int bossZoomRows,int bossOverride) {
         panel=nullptr;
         mapWidth=mapSpan=carouselRows=0;
         const int grid=requestedMapWidth>>10;
         const int cardWidth=std::clamp(requestedMapWidth&1023,W,maxMapWidth);
         requestedMapWidth=cardWidth&~1;
-        mapRows=grid?std::clamp(grid>>10,240,336):menuRows;
+        mapRows=grid?std::clamp(grid>>10,menu::mapWorldRows,336):menuRows;
         SonicScene next;
         auto view=sonic_frame_view(false,false,nds_gpu2d_presented_main_screen(),now,next,sceneWork);
         // The runner samples guest tasks one scanout ahead of the finished LCD.
@@ -708,11 +643,15 @@ public:
         }
         bool automatic=mode==0;
         const bool arena=automatic && next==SonicScene::BossBattle;
+        const bool ascent=automatic && next==SonicScene::BossTransition;
+        const bool bossEntry=automatic && next==SonicScene::BossEntry;
+        const bool victory=automatic && next==SonicScene::BossVictory;
+        margins::bossArena=arena;
         bossOverlay=false;
         if(!arena) bossPanelReady=false;
         // Keep the original 1x perspective. The arena needs a gentler
         // pullback than tile stages so distant attack cues stay readable.
-        margins::bossScale=arena ? (bossOverride ? std::clamp(bossOverride,75,100)
+        margins::bossScale=(arena || victory) ? (bossOverride ? std::clamp(bossOverride,75,100)
                                                 : 100-4*std::clamp((bossZoomRows-H)/48,0,4)) : 100;
         const bool special=automatic && (next==SonicScene::SpecialStageIntro ||
             next==SonicScene::SpecialStagePlay || next==SonicScene::SpecialStageEmeralds);
@@ -720,24 +659,25 @@ public:
             promptDelay=0;
             promptLayers.clear();
         }
-        const int raster=(arena || special) ? (requestedMapWidth+63)&~63 : W;
+        const int raster=(arena || ascent || bossEntry || victory || special) ? (requestedMapWidth+63)&~63 : W;
         const bool resizing=nds_gpu3d_output_width()!=raster;
         if(resizing && !nds_gpu3d_resize_output(raster))
             requestedMapWidth=W;
         const bool turtle=automatic && view.boss_panel &&
-            (sonic_arm9_word(0x022c457c)&65535)==0x0201 && !(sonic_arm9_word(0x022c4560)&255);
+            (sonic_arm9_word(guest::usaRev0.stageSelection.address)&65535)==0x0201 && !(sonic_arm9_word(0x022c4560)&255);
         const bool launch=special && next==SonicScene::SpecialStageIntro && !view.special_intro_art;
         const auto layers=special && next==SonicScene::SpecialStageIntro?0x40:
                           turtle?0x02:view.foreground_layers();
         nds_gpu2d_set_menu_foreground(automatic && layers ?
-            layers | (next==SonicScene::MainMenu?0x80:0) : 0);
+            layers | (next==SonicScene::MainMenu?0x80:
+                      next==SonicScene::CharacterSelect?menu::characterForeground:0) : 0);
         nds_gpu2d_set_sonic_world_map_hud(automatic && view.map_stats);
         // Composite native artwork from resolved pixels. Gameplay retains the GLES effects path.
         android_effect_mode(!automatic || next==SonicScene::Gameplay ? effects : 0);
         menuCenter=0;
         prompt=false;
         lcd=automatic?view.focus:mode==3?-1:mode-1;
-        if(automatic && next==SonicScene::BossTransition) {
+        if(ascent) {
             // Both cameras now follow the model. Present the fresh 3D frame.
             const int main=nds_gpu2d_presented_main_screen();
             if(main>=0) lcd=main;
@@ -753,6 +693,8 @@ public:
                     next==SonicScene::SpecialStagePlay?NdsSonicPanorama::SpecialTrack:
                     NdsSonicPanorama::SpecialEmeralds;
             else if(arena && requestedMapWidth>W) panorama=NdsSonicPanorama::BossBattle;
+            else if(ascent && requestedMapWidth>W) panorama=NdsSonicPanorama::BossTransition;
+            else if(victory && requestedMapWidth>W) panorama=NdsSonicPanorama::Scene;
             else if(next==SonicScene::Results && requestedMapWidth>W) panorama=NdsSonicPanorama::Results;
             else if(view.character_art) panorama=NdsSonicPanorama::CharacterArt;
             else if(mapScene && (requestedMapWidth>W || (view.map_stats && (grid&1023)>W))) panorama=NdsSonicPanorama::WorldMap;
@@ -762,7 +704,8 @@ public:
         const int panelWidth=grid?(grid&1023):menuWidth;
         const int span=view.map_stats?std::clamp(panelWidth&~1,W,maxMapWidth):wide;
         const int backdropLcd=view.character_art?0:lcd;
-        nds_gpu2d_set_sonic_panorama(panorama,panorama!=NdsSonicPanorama::None?1u<<backdropLcd:0,
+        const unsigned panoramaLcds=panorama==NdsSonicPanorama::None?0:ascent?3u:1u<<backdropLcd;
+        nds_gpu2d_set_sonic_panorama(panorama,panoramaLcds,
                                     panorama!=NdsSonicPanorama::None?span:W,0);
         if(panorama==NdsSonicPanorama::WorldMap) nds_gpu2d_set_sonic_world_map(sceneWork);
         if(automatic && next==SonicScene::Other && previous>=0) lcd=previous;
@@ -786,7 +729,7 @@ public:
             uint16_t published=0;
             const auto* backdrop=nds_gpu2d_sonic_panorama(lcd,NdsSonicPanorama::WorldMap,&published);
             if(backdrop && published==lastMapSpan) {
-                mapHud(backdrop,published,lastMapSpan,true);
+                mapHud(backdrop,published,lastMapSpan,cardWidth,true);
                 return nullptr;
             }
         }
@@ -857,7 +800,7 @@ public:
                     std::copy_n(backdrop,published*H,out);
                     const auto* status=lcd?top:bottom;
                     if(showBossPanel(status)) {
-                        overlay(status+81*W+18,W,98,47,published-77,3,74,36,0xff696969u,out,published);
+                        bossCounter(status,published,out);
                         if(turtle && lcd==0)
                             overlay(nds_gpu2d_menu_foreground(),W,W,H-16,published-W/2,H-(H-16)/2,
                                     W/2,(H-16)/2,0,out,published);
@@ -868,7 +811,7 @@ public:
                     carousel(backdrop,published,foreground,top,menuWidth);
                     return nullptr;
                 }
-                if(view.map_stats) mapHud(backdrop,published,span);
+                if(view.map_stats) mapHud(backdrop,published,span,cardWidth);
                 else {
                     std::copy_n(backdrop,published*H,mapCanvas.data());
                     mapWidth=published;
@@ -876,13 +819,22 @@ public:
                 return nullptr;
             }
         }
+        const bool bossResults=scene==SonicScene::Results &&
+            ((sonic_arm9_word(guest::usaRev0.stageSelection.address)>>8)&255)==2;
+        if(wide>W && (ascent || victory || arena || bossResults)) {
+            // The first scanout after a scene or LCD switch still belongs
+            // to the outgoing plan. Hold its native composition on a wide
+            // matte until the new panorama publishes.
+            extendBossFrame(lcd?bottom:top,wide);
+            return nullptr;
+        }
         // The opening uses the bottom LCD for both portraits and models.
         // At native width the generic menu overlay would replace the
         // portraits with the top LCD's animated logo.
         if(scene==SonicScene::OpeningAnimation) {
             if(wide==W) return bottom;
             mapWidth=wide;
-            openingFrame(bottom,mapCanvas.data(),wide);
+            menu::composeOpeningFrame(bottom,mapCanvas.data(),wide);
             return nullptr;
         }
         if(wide>W && scene==SonicScene::PublisherSplash) {
@@ -935,7 +887,7 @@ public:
             lcd=1;
         } else if(view.map_stats) {
             // Keep the panel and touch grid fixed until the wider backdrop arrives.
-            mapHud(bottom,W,span);
+            mapHud(bottom,W,span,cardWidth);
             return nullptr;
         } else if(view.stage_ready_art) {
             // After a checkpoint reload the first Ready task still exposes
@@ -957,7 +909,7 @@ public:
                 (art[179*W+8]&0xffffff)>=0xe0e0e0;
             if(ticker)
                 std::copy_n(art+148*W,W*32,canvas.data()+160*W);
-            if(scene==SonicScene::StageReady && wide>W) {
+            if((scene==SonicScene::StageReady || bossEntry) && wide>W) {
                 // The ticker scrolls two texels per frame and wraps every
                 // 128 frames. Continue the same tile across both margins.
                 const int left=(wide-W)/2;
@@ -986,7 +938,7 @@ public:
                 // Keep every source texel until the final surface scale.
                 {
 #ifdef _WIN32
-                    overlay(status+81*W+18,W,98,47,W-77,3,74,36,0xff696969u);
+                    bossCounter(status,W,canvas.data());
 #else
                     panel=status+81*W;
 #endif

@@ -21,10 +21,9 @@ final class Display extends GLSurfaceView implements GLSurfaceView.Renderer {
     private long uploadNs,drawNs,lastDraw,gapNs;
     private volatile long surfaceSize;
 
-    int mapGrid() {
+    int mapRequest() {
         long size=surfaceSize;
-        int w=(int)(size>>>32),h=(int)size;
-        return VideoLayout.mapGrid(w,h);
+        return VideoLayout.mapRequest((int)(size>>>32),(int)size);
     }
 
     int worldViewport(int rows) {
@@ -247,11 +246,14 @@ final class Display extends GLSurfaceView implements GLSurfaceView.Renderer {
         }
         int x=(width-w)/2,y=(height-h)/2;
         synchronized(lower) {
-            lower.set(x,y+(selected<0?h/2:0),x+w,y+h);
-            if(map && worldRows>192) lower.set(x,y,x+w,y+h);
+            int top=touchTop(height,h);
+            lower.set(x,top+(selected<0?h/2:0),x+w,top+h);
+            if(map && worldRows>192) lower.set(x,top,x+w,top+h);
             else if(map) {
-                int nativeWidth=Math.round(256*scale);
-                lower.set(x+(w-nativeWidth)/2,y,x+(w+nativeWidth)/2,y+h);
+                // Derive the centered DS touch grid from the drawn width.
+                int left=(columns-256)/2;
+                lower.set(x+Math.round(left*(float)w/columns),top,
+                          x+Math.round((left+256)*(float)w/columns),top+h);
             } else if(selected==0 || span>0) lower.setEmpty();
         }
         glViewport(x,y,w,h);

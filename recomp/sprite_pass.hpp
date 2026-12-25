@@ -36,7 +36,12 @@ struct SpritePass {
         }
     }
     bool hasPart(uint32_t address) const {
-        return std::find(visibleParts.begin(),visibleParts.end(),address)!=visibleParts.end();
+        return std::binary_search(visibleParts.begin(),visibleParts.end(),address);
+    }
+
+    void finishParts() {
+        std::sort(visibleParts.begin(),visibleParts.end());
+        visibleParts.erase(std::unique(visibleParts.begin(),visibleParts.end()),visibleParts.end());
     }
 
     struct Claim {
@@ -76,9 +81,20 @@ struct SpritePass {
 
     template<class Batch,class Read,class Managed>
     void collect(const Batch& batch, Read read, Managed draws) {
+        // Match only slots on the cell's wrapped OAM row. The exact
+        // comparison still checks shape, tile, transform and native bounds.
+        int head[2][256], next[2][128];
+        for(int e:{0,1}) {
+            std::fill_n(head[e],256,-1);
+            for(int n=127;n>=0;--n) {
+                const auto row=read(e,8*n)&255;
+                next[e][n]=head[e][row];
+                head[e][row]=n;
+            }
+        }
         for(const auto& s:batch) {
             if(!s.decoration) continue;
-            for(unsigned n=0;n<128;n++) {
+            for(int n=head[s.engine][s.y&255];n>=0;n=next[s.engine][n]) {
                 auto word=[&](int offset,bool absolute=false) {
                     return read(s.engine,absolute?offset:8*n+offset);
                 };

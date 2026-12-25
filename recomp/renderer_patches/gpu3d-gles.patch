@@ -1,0 +1,134 @@
+--- a/src/gpu3d.cpp
++++ b/src/gpu3d.cpp
+@@ -1,3 +1,5 @@
++#include "texture_handoff.hpp"
++#include "margins.hpp"
+ // Bridge between the runner and the vendored melonDS GPU3D device model.
+ // Owns the melonDS::NDS shim instance and implements the shim interfaces
+ // declared in runner/vendor/melonds/{NDS.h, GPU.h, Platform.h} in terms of
+@@ -284,49 +286,13 @@
+     const auto start = profiling() ? ProfileClock::now()
+                                    : ProfileClock::time_point{};
+     auto& renderer = g_nds.GPU.GPU3D.GetCurrentRenderer();
+-    // Order the compute shader's image stores before queuing the low-resolution
+-    // texture copy into its pixel-pack buffer.
+-    glMemoryBarrier(GL_TEXTURE_UPDATE_BARRIER_BIT);
+-    if (g_compute_pbo_map) {
+-        glBindBuffer(GL_PIXEL_PACK_BUFFER, g_compute_pbo);
+-        glBindTexture(GL_TEXTURE_2D, nds_gpu3d_compute_output_texture());
+-        glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA_INTEGER, GL_UNSIGNED_BYTE,
+-                      nullptr);
+-        glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+-        // Persistent, non-coherent mapping: the pack's writes only become
+-        // visible through the CPU view once this barrier has retired, and
+-        // the fence below is what tells us it has.
+-        glMemoryBarrier(GL_CLIENT_MAPPED_BUFFER_BARRIER_BIT);
+-    } else {
+-        renderer.PrepareCaptureFrame();
+-    }
+-    // KICK THE GPU. Everything above -- the whole compute dispatch chain
+-    // RenderFrame just queued as well as this pack -- is still sitting in the
+-    // driver's client-side command buffer, and nothing in the rest of the
+-    // frame forces a flush before the readback is consumed at the next frame
+-    // boundary. Without this the GPU did not start the frame until the
+-    // consumer's glMapBuffer flushed it, so the emu thread paid the entire
+-    // render latency synchronously and the "overlap" window overlapped
+-    // nothing. The fence is created before the flush so the flush submits it
+-    // too, and it gives the consumer something to wait on that is not the
+-    // buffer object itself.
+-    compute_drop_fence();
+-    g_compute_fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
++    renderer.PrepareCaptureFrame();
+     glFlush();
+     g_compute_rendered_frame = false;
+-    // A successful fence covers the submission. Check GL errors after
+-    // waiting for it, when the display has had a chance to run.
+-    const bool failed = !g_compute_fence;
+-    if (failed) compute_gl_stage_failed("frame render/readback fence");
+     if (profiling()) {
+         profile_add(g_gpu3d_profile.compute_submit_ns, start);
+         profile_add(g_gpu3d_profile.compute_sync_ns, start);
+         ++g_gpu3d_profile.compute_submit_calls;
+-    }
+-    if (failed) {
+-        if (profiling()) ++g_gpu3d_profile.compute_sync_calls;
+-        compute_readback_failed("render/readback submit");
+-        return;
+     }
+     g_compute_readback_pending = true;
+ }
+@@ -356,7 +322,7 @@
+             valid = false;
+     } else if (valid) {
+         // PrepareCaptureFrame left the renderer's PBO bound.
+-        mapped = glMapBuffer(GL_PIXEL_PACK_BUFFER, GL_READ_ONLY);
++        mapped = glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, frame_bytes, GL_MAP_READ_BIT);
+         valid = mapped != nullptr;
+     }
+     if (mapped) {
+@@ -380,6 +346,7 @@
+         if (!g_compute_pbo_map &&
+             glUnmapBuffer(GL_PIXEL_PACK_BUFFER) != GL_TRUE) valid = false;
+     }
++    if(valid) android_compare(g_compute_frame);
+     compute_drop_fence();
+     g_compute_readback_pending = false;
+     const bool failed = compute_gl_stage_failed("frame render/readback completion");
+@@ -502,11 +469,17 @@
+     if (gen == g_texture_flat_gen && cloud.asset == g_flat_cloud_asset &&
+         cloud.address == g_flat_cloud_texture)
+         return false;
+-    g_texture_flat_gen = gen;
++    extern uint64_t nds_slot_zero_upload();
++    static rescreened::TextureHandoff handoff;
++    const bool retain = handoff.retain(g_texture_flat_gen, nds_slot_zero_upload(),
++        nds_vramcnt(0), nds_vramcnt(1), nds_vramcnt(2), nds_vramcnt(3), GPU3D.RenderNumPolygons);
++    // Force a fresh check while keeping zero reserved for renderer resets.
++    g_texture_flat_gen = retain ? ~uint64_t{0} : gen;
+     g_flat_cloud_asset = cloud.asset;
+     g_flat_cloud_texture = cloud.address;
+     static u8 fresh[512*1024];
+     nds_vram_copy_texture(fresh);
++    if (retain) std::memcpy(fresh, VRAMFlat_Texture, 0x20000);
+     if (cloud.asset) {
+         std::array<uint8_t, 32 * 32 / 2> pixels{};
+         if (bus_debug_copy(9, cloud.asset, pixels.data(), pixels.size()))
+@@ -853,6 +826,7 @@
+ 
+ static bool use_compute_renderer_width(uint32_t render_width) {
+ #if defined(NDS_HAVE_COMPUTE_RENDERER)
++    if(render_width!=256 || g_internal_scale!=1 || g_pc_raster_height>192) return false;
+     g_compute_shader_setup_failed = false;
+     g_compute_runtime_failed = false;
+     clear_compute_gl_errors();
+@@ -1332,7 +1306,13 @@
+     g_nds.GPU.GPU3D.VBlank();
+ }
+ 
++void android_finish_scanout() {
++    if (g_compute_readback_pending && !g_display_readback_latency)
++        compute_finish_readback();
++}
+ void nds_gpu3d_vcount215() {
++    // Drain a skipped scanout before reusing the compute output buffer.
++    android_finish_scanout();
+     // See nds_gpu3d_vcount144. The compute submit/sync/map buckets in
+     // NdsGpu3dProfile are a breakdown of this region, not an addend to it.
+     NdsEmuScope emu_region(NDS_EMU_GPU3D_FRAME);
+@@ -1351,6 +1331,7 @@
+ #endif
+     if (!profiling()) {
+         g_nds.GPU.GPU3D.VCount215(g_nds.GPU);
++        if(g_nds.GPU.GPU3D.IsRendererAccelerated()) android_reference(g_nds.GPU);
+ #if defined(NDS_HAVE_COMPUTE_RENDERER)
+         if (g_nds.GPU.GPU3D.IsRendererAccelerated())
+             g_compute_rendered_frame = true;
+@@ -1536,6 +1517,8 @@
+         // existed: holding a pending readback across a direct-present frame is
+         // only correct when the latency mode is what deferred it.
+         const bool drain_pending = same_frame || !g_display_readback_latency;
++        if (margins::active && same_frame && g_compute_readback_pending &&
++            !g_compute_rendered_frame && !g_display_readback_latency) return;
+         if (g_compute_readback_pending && drain_pending)
+             compute_finish_readback();
+         if (g_compute_rendered_frame) {

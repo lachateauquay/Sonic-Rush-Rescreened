@@ -64,6 +64,7 @@ static uint32_t markerStart=0;
 static int activatedMarker=-1;
 static uint32_t decorationFrame=0,decorationClock=0;
 static bool frozenSubmission=false;
+static AltitudeCloudFade altitudeCloudFade;
 static unsigned pauseScanouts=0;
 static SpriteOrigin pausedOrigin[2];
 static int viewportStage=-1;
@@ -86,6 +87,8 @@ struct ViewportArt {
     uint8_t pauseFont[12][8]{};
     std::vector<CachedDecorationCell> frames;
     std::array<std::vector<ViewportPlacement>,14> placements;
+    std::array<uint16_t,32> mapFrames{};
+    bool mapReady=false;
 };
 
 static ViewportArt loadViewportArt() {
@@ -150,6 +153,9 @@ static ViewportArt loadViewportArt() {
             }
         }
         if(ok) ok=std::fread(art.pauseFont,1,sizeof art.pauseFont,file)==sizeof art.pauseFont;
+        if(ok && std::fread(art.mapFrames.data(),2,art.mapFrames.size(),file)==art.mapFrames.size())
+            art.mapReady=std::all_of(art.mapFrames.begin(),art.mapFrames.end(),
+                                     [count](auto frame) { return frame<count; });
         std::fclose(file);
         if(ok) return art;
     }
@@ -168,9 +174,10 @@ struct WorldFrame {
     bool pauseHud=false, pauseSprites=false;
     unsigned stageClock=0;
     uint8_t openingAlpha=0, flightWhite=0, fadeBlack=0;
-    struct HudPixel { int at; uint32_t color; };
+    int roomX=128,roomY=48;
+    struct HudPixel { uint8_t x,y,kind; uint32_t color; };
     std::vector<HudPixel> openingPixels;
-    bool openingHud=false;
+    bool openingHud=false,openingAt2x=false;
     uint32_t stageDecorationMap=0,stageObjectMap=0;
     bool stableDecorations=false;
     uint8_t nativeSkip[2][128]{};
@@ -202,10 +209,7 @@ struct WorldFrame {
     // keep its phase through camera exits and task recreation.
     unsigned sceneryTime(const ViewportPlacement& p) const {
         const unsigned period=p.activation.back().until;
-        int slot=-1;
-        if(p.image>=0x4a && p.image<=0x4c) slot=p.image-0x4a; // sand
-        if(p.image==0x95) slot=0; // pillar
-        if(p.image==0x53 || p.image==0xe7) slot=3; // water or laser
+        const int slot=objects::sharedClockSlot(p.image);
         if(slot<0) return stageClock%period;
         auto& offset=sceneryOffsets[slot];
         if(offset<0) {
@@ -230,6 +234,16 @@ struct WorldFrame {
     std::vector<const ViewportPlacement*> submergedObjects, wheelFallbacks;
     objects::SpritePass spritePass;
     bool gliderBank=false;
+    const ViewportPlacement* parkedGlider=nullptr;
+    inline static uint32_t parkedGliderMap=0;
+    inline static unsigned parkedGliderClock=0;
+    inline static int parkedGliderStage=-1;
+    inline static bool boardedGlider=false;
+    inline static bool usedFirstSky=false;
+    bool inGliderBank(int x) const {
+        return viewportStage==10 ? x>=11456 && x<12672 :
+               viewportStage==11 && x>=23616 && x<24960;
+    }
     int waterRow=INT_MAX;
     bool drawSurface=false;
     CachedDecorationCell surfaceStrip{0,0,0,0,64,8,0,{}};
@@ -352,6 +366,12 @@ struct WorldFrame {
     bool projected3D=false, cartRide=false;
     uint8_t engineByRow[2][192]{};
     uint8_t mask[2][192][256]{};
+    struct TerrainTile {
+        unsigned key=~0u;
+        unsigned opaque=0,visible=0;
+        uint32_t texels[8][8]{};
+    };
+    std::array<TerrainTile,256> terrainTiles;
     uint32_t pixels[WorldViewport::maxWidth*WorldViewport::maxHeight]{};
     uint8_t layers[WorldViewport::maxWidth*WorldViewport::maxHeight]{}; // priority in high bits, BLDCNT target below
 
@@ -395,11 +415,14 @@ struct WorldFrame {
     }
     void begin(const LineJob& job,int requested) {
         prepareBossDemo(job);
+        parkedGlider=nullptr;
         margins::active=false;
         margins::Timer timer{margins::scene};
         width=0;
         struct Reset {
+            bool keepCloudFade=false;
             ~Reset() {
+                if(!keepCloudFade) altitudeCloudFade={};
                 pending_cells.clear();
                 if(!unfinishedParts.empty()) pending_cells.swap(unfinishedParts);
                 submittedDecorations.clear();
@@ -407,7 +430,7 @@ struct WorldFrame {
                 playerDrawFocus={};
             }
         } reset;
-        constexpr uint32_t camera=0x0236aad8;
+        constexpr uint32_t camera=guest::usaRev0.stageCamera.address;
         uint32_t maps[3],player;
         int32_t focus[2],pos[2][2];
         int8_t shake[2];
@@ -416,6 +439,7 @@ struct WorldFrame {
         margins::returningVine=false;
         const auto viewport=WorldViewport::decode(requested);
         if(!viewport.width) {
+            scatterExits.fill({});
             frozenSubmission=false;
             pauseScanouts=0;
             previousCells.clear();
@@ -425,12 +449,13 @@ struct WorldFrame {
             decorationCells.clear();
             craneTips.clear();
             cannonExit.clear();
+            usedFirstSky=false;
             trackPlacements=false;
             return;
         }
-        if(!read(0x022c457c,zone) || !read(0x022c457d,act) || act>=2 ||
+        if(!read(guest::usaRev0.stageSelection.address,zone) || !read(0x022c457d,act) || act>=2 ||
            !read(camera+0x130,maps) || !read(camera+0x10e,extent) ||
-           !read(0x0236ac60,player) || !read(player+16,focus) ||
+           !read(guest::usaRev0.playerWork.address,player) || !read(player+16,focus) ||
            !read(0x022c4eec,shake) || !read(camera+4,pos[0]) || !read(camera+0x68,pos[1])) return;
         const Unit& u=job.unit[0];
         if(!job.vram[0]) return;
@@ -443,8 +468,9 @@ struct WorldFrame {
         const int stage=zone*2+act;
         trackPlacements=zone<7 && (viewportArtEnabled || zone==0);
         uint32_t clock=0;
-        if(!read(0x022c4580,clock) || !trackPlacements || stage!=viewportStage ||
+        if(!read(guest::usaRev0.stageTimer.address,clock) || !trackPlacements || stage!=viewportStage ||
            clock<decorationClock) {
+            scatterExits.fill({});
             decorationCells.clear();
             previewedSprings.clear();
             brokenWalls.clear();
@@ -455,6 +481,7 @@ struct WorldFrame {
             trailingPoses.clear();
             craneTips.clear();
             cannonExit.clear();
+            usedFirstSky=false;
             lastCheckpoint=cell_read<uint8_t>(0x022c45a5);
             activatedMarker=-1;
         }
@@ -471,9 +498,14 @@ struct WorldFrame {
         // Checkpoints restore elapsed time. Only the camera and zoom use
         // time since Ready. Keep the simulation and animation clocks intact.
         const auto reveal=clock>=readyClock?clock-readyClock:clock;
-        const auto opening=viewport.opening(reveal);
+        // On a retry the HUD returns at the selected zoom. Keep the
+        // white reveal, but don't resize every visible sprite again.
+        const bool restart=reveal<20 &&
+            (cell_read<uint32_t>(guest::usaRev0.stageFlags.address)&guest::stageRestart);
+        const auto opening=viewport.opening(reveal,restart);
         width=opening.width;
         height=opening.height;
+        openingAt2x=viewport.height==384 && height<384;
         openingAlpha=0;
         flightWhite=(stage==10 || u.master_bright==job.unit[1].master_bright) &&
                     (u.master_bright>>14)==1 ?
@@ -482,6 +514,7 @@ struct WorldFrame {
         // independently dim during other effects, so require agreement.
         fadeBlack=(u.master_bright>>14)==2 && u.master_bright==job.unit[1].master_bright ?
             std::min(16,int(u.master_bright&31)):0;
+        if(stage!=viewportStage || fadeBlack==16) altitudeCloudFade={};
         stageDecorationMap=0;
         stageObjectMap=0;
         if(trackPlacements) {
@@ -495,7 +528,7 @@ struct WorldFrame {
         // Go! can remain submitted after the white overlay ends.
         // The restored checkpoint timer can already be minutes into the
         // act. Identify the reveal from the display state on either life.
-        openingHud=stableDecorations && (clock<90 || u.bldcnt==0x3e41) && captureOpeningHud(job);
+        openingHud=stableDecorations && (reveal<90 || u.bldcnt==0x3e41) && captureOpeningHud(job);
         writer={};
         for(auto& batch:livePlacements) for(auto& cell:batch.cells)
             if(scratchColors.size()<64) scratchColors.push_back(std::move(cell.colors));
@@ -550,8 +583,9 @@ struct WorldFrame {
         }
         const auto owner=cell_read<uint32_t>(player+0x3e8);
         const auto entry=owner?cell_read<uint32_t>(owner+0x1e0):0;
-        const bool swinging=stageObjectMap && entry>=stageObjectMap &&
-            entry-stageObjectMap<0x100000 && cell_read<uint16_t>(entry+2)==0x7a;
+        const auto rideType=stageObjectMap && entry>=stageObjectMap && entry-stageObjectMap<0x100000
+            ? cell_read<uint16_t>(entry+2) : 0;
+        const bool swinging=rideType==0x7a;
         // USA GmkTable_State_Main. Follow the submitted camera, since the
         // rider can jump and move independently of the deck on inclines.
         cartRide=owner>=0x02000000 && owner<0x023fff94 &&
@@ -609,7 +643,7 @@ struct WorldFrame {
         // describe the rows above and below the expanded camera's surface.
         uint16_t terrain[2][256],sky[2][256];
         waterRow=zone==1?int(cell_read<uint16_t>(0x0236ab3a))-worldTop:INT_MAX;
-        const auto fx=zone==1?cell_read<uint32_t>(0x0236ac18):0u;
+        const auto fx=zone==1?cell_read<uint32_t>(guest::usaRev0.zoneEffects.address):0u;
         const bool split=fx>=0x02000000 && fx<=0x023ff6b0 &&
             read(fx+0xac,terrain) && read(fx+0x4ac,sky);
         if(split) for(auto& palette:sky)
@@ -618,7 +652,15 @@ struct WorldFrame {
         // Like Trilogy, travel from the top to the bottom of a single
         // backdrop as the player traverses the level vertically. Wrapping
         // this axis would put the sky underneath the forest.
-        std::fill_n(layers,width*height,((u.bgcnt[1]&3)<<5)|2);
+        const bool skyEnabled=u.dispcnt&0x0200u;
+        if(!skyEnabled) {
+            // ScreenFlash_Main hides the background planes and changes
+            // palette entry zero while leaving the OBJ plane enabled.
+            std::fill_n(layers,width*height,4u<<5);
+            std::fill_n(pixels,width*height,lut[view16(job.palette[0],0)&32767]);
+            if(sweepFile() && (u.dispcnt&0x1f00u)==0x1000u)
+                fprintf(stderr,"flash backdrop %u %u\n",stageClock,view16(job.palette[0],0)&32767);
+        } else std::fill_n(layers,width*height,((u.bgcnt[1]&3)<<5)|2);
         // Both USA Altitude Limit BBGs reserve rows 30..39 between the
         // two cloud layers. Scroll through the artwork, excluding the gap.
         const bool cloudSky=zone==5 && (u.bgcnt[1]&0x8000);
@@ -634,7 +676,8 @@ struct WorldFrame {
         // available crop over the stage, then scale once with nearest samples
         // on wider displays. Never wrap the horizon into a second planet.
         uint8_t skyColumn[WorldViewport::maxWidth];
-        if(cloudSky) {
+        const bool shipSky=zone==4 && (u.bgcnt[1]&0x8000);
+        if(cloudSky || shipSky) {
             for(int x=0;x<width;++x) skyColumn[x]=uint8_t((2*x+1)*128/width);
         } else if(zone==6) {
             const int span=std::min(width,512);
@@ -645,21 +688,26 @@ struct WorldFrame {
                 skyColumn[x]=uint8_t(std::min(column,511-column));
             }
         }
-        for(int y=0;y<height;y++) {
+        for(int y=0;skyEnabled && y<height;y++) {
             const auto pal=split?reinterpret_cast<const uint8_t*>(sky[y>=waterRow]):job.palette[0];
             const int rowY=skyTop+y*visible/height;
+            if(y && rowY==skyTop+(y-1)*visible/height && (!split || y!=waterRow)) {
+                std::copy_n(pixels+(y-1)*width,width,pixels+y*width);
+                continue;
+            }
             const int sourceY=cloudSky && rowY>=240?rowY+gap+overlap:rowY;
             // Both Dead Line maps contain half a planet above tile row 23.
             // Use the absolute artwork row, independent of LCD scroll. The
             // machinery below already tiles seamlessly without reflection.
-            if(zone==1 || (zone==6 && sourceY<184)) {
+            if(zone==1 || (zone==6 && sourceY<184) || (shipSky && sourceY<176)) {
                 // Only the Water Palace coastline repeats horizontally.
+                // Huge Crisis's ships share one authored strip above the bulkhead.
                 BgLine strip;
                 decode_text_line(u,0,1,sourceY-int(u.bgy[1]),pal,vram,strip,-int(u.bgx[1]),256);
                 const int origin=skyX+int(u.bgx[1]);
                 for(int x=0;x<width;++x) {
                     const int column=(origin+x)&511;
-                    const auto c=strip.color[zone==6?skyColumn[x]:std::min(column,511-column)];
+                    const auto c=strip.color[zone==1?std::min(column,511-column):skyColumn[x]];
                     pixels[y*width+x]=lut[(c?c:view16(pal,0))&32767];
                 }
                 continue;
@@ -669,6 +717,11 @@ struct WorldFrame {
             for(int x=0;x<width;x+=256) {
                 BgLine row;
                 const int count=cloudSky?256:std::min(256,width-x);
+                const int period=(u.bgcnt[1]&0x4000)?512:256;
+                if(x>=period && !cloudSky && !(u.bgcnt[1]&0x40u)) {
+                    std::copy_n(pixels+y*width+x-period,count,pixels+y*width+x);
+                    continue;
+                }
                 const int offset=cloudSky?skyX+overscan:x+skyX;
                 decode_text_line(u,0,1,sourceY-int(u.bgy[1]),
                                  pal,vram,row,offset,count);
@@ -700,13 +753,14 @@ struct WorldFrame {
         // Resolve complete stage metatiles, including those outside the DS
         // tile streaming window. Only the visible rectangle is visited.
         // USA Altitude Limit BG2 uses a solid filler tile both as sky
-        // padding and as the interior of the Act 1 diagonal cloud bank.
+        // padding and as the interior of each act's diagonal cloud bank.
         // Keep the bank intact behind flight geometry. Limit the special
         // priority to its world columns, independent of the camera width.
         const bool altitudePlane=zone==5 && u.bgcnt[2]==0x8010;
         uint32_t action=0;
-        gliderBank=altitudePlane && act==0 && read(player+0x68,action) &&
+        gliderBank=altitudePlane && read(player+0x68,action) &&
             (action==0x0234ee38 || action==0x0234ec78);
+        prepareParkedGlider(player);
         const int back=(u.bgcnt[2]&3)>(u.bgcnt[3]&3)?2:3;
         for(int bg:{back,5-back}) {
             if(!(u.dispcnt&(0x100u<<bg))) continue;
@@ -714,6 +768,48 @@ struct WorldFrame {
             const uint32_t base=((u.bgcnt[bg]&60u)<<12)+((u.dispcnt&0x07000000u)>>8);
             uint32_t colors[4096]{};
             const auto pal=job.palette[0];
+            for(auto& tile:terrainTiles) tile.key=~0u;
+            // Share a decoded tile across metatiles only within this layer's
+            // latched frame. Animated VRAM and palettes get sampled anew.
+            auto decodedTile=[&](uint16_t tile,bool wet,bool cloudPadding) -> const TerrainTile& {
+                const unsigned key=tile|(unsigned(wet)<<16)|(unsigned(cloudPadding)<<17);
+                auto& cached=terrainTiles[(key^(key>>8)^(key>>16))&255];
+                if(cached.key==key) return cached;
+                cached.key=key;
+                cached.opaque=0;
+                cached.visible=0;
+                const int bank=tile>>12;
+                for(int y=0;y<8;++y) {
+                    auto data=bg_view64(vram,0,base+64*(tile&1023)+8*((tile&2048)?7-y:y));
+                    if(!data) {
+                        std::fill_n(cached.texels[y],8,0);
+                        continue;
+                    }
+                    cached.visible|=1u<<y;
+                    if(tile&1024) data=__builtin_bswap64(data);
+                    bool opaque=true;
+                    for(auto& dest:cached.texels[y]) {
+                        const auto index=uint8_t(data);
+                        data>>=8;
+                        uint32_t color=0;
+                        const int paletteKey=index+bank*256;
+                        if(index && split && paletteKey<240) {
+                            const auto& palette=(u.dispcnt&0x40000000u)?terrain:sky;
+                            color=lut[palette[wet][index]&32767];
+                        } else if(index) {
+                            auto& value=colors[paletteKey];
+                            if(!value) value=lut[32767&((u.dispcnt&0x40000000u)?
+                                nds_vram_read_bg_extpal(0,bg*8192+2*paletteKey,2):view16(pal,2*index))];
+                            color=value;
+                        }
+                        if(cloudPadding && index==113 && color==lut[0x7bff]) color=0;
+                        dest=color;
+                        opaque&=color!=0;
+                    }
+                    if(opaque) cached.opaque|=1u<<y;
+                }
+                return cached;
+            };
             const int right=framing.goalFrame?left+width:std::min(left+width,cols*64);
             const int bottom=framing.goalFrame?top+height:std::min(top+height,rows*64);
             for(int by=top/64;by*64<bottom;by++) {
@@ -731,7 +827,7 @@ struct WorldFrame {
                 }
                 for(int bx=left/64;bx*64<right;bx++) {
                     const int column=bx<cols?bx:cols-period+(bx-cols)%period;
-                    const bool bank=bg==2 && gliderBank && bx>=11456/64 && bx<12672/64;
+                    const bool bank=bg==2 && gliderBank && inGliderBank(bx*64);
                     const int priority=bank?2:(u.bgcnt[bg]&3);
                     uint16_t id,block[64];
                     if(!read(address+2*column,id) ||
@@ -739,31 +835,27 @@ struct WorldFrame {
                     for(int i=0;i<64;i++) {
                         const int x=bx*64+8*(i%8)-left,y=by*64+8*(i/8)-top;
                         if(x<=-8 || x>=width || y<=-8 || y>=height) continue;
-                        const int tile=block[i];
-                        for(int r=std::max(0,-y);r<8 && y+r<height;r++) {
-                            auto data=bg_view64(vram,0,base+64*(tile&1023)+8*((tile&2048)?7-r:r));
-                            if(!data) continue;
-                            for(int c=std::max(0,-x);c<8 && x+c<width;c++) {
-                                uint8_t index=data>>(8*((tile&1024)?7-c:c));
-                                if(!index) continue;
-                                int key=index+((tile>>12)<<8);
-                                uint32_t color;
-                                if(split && key<240) {
-                                    const auto& palette=(u.dispcnt&0x40000000u)?terrain:sky;
-                                    color=lut[palette[y+r>=waterRow][index]&32767];
-                                } else {
-                                    auto& cached=colors[key];
-                                    if(!cached) cached=lut[32767&((u.dispcnt&0x40000000u)?
-                                        nds_vram_read_bg_extpal(0,bg*8192+2*key,2):view16(pal,2*index))];
-                                    color=cached;
+                        const uint16_t tile=block[i];
+                        const bool cloudPadding=altitudePlane && bg==2 && !bank && (tile&1023)==0x3e5;
+                        const int first=std::max(0,-x),last=std::min(8,width-x);
+                        const int begin=std::max(0,-y),end=std::min(8,height-y);
+                        const int wetRow=split?std::clamp(waterRow-y,begin,end):end;
+                        const uint8_t layer=(priority<<5)|(1<<bg);
+                        const auto paintRows=[&](int from,int to,bool wet) {
+                            const auto& decoded=decodedTile(tile,wet,cloudPadding);
+                            for(int r=from;r<to;++r) {
+                                const int at=(y+r)*width+x;
+                                if((decoded.opaque>>r)&1) {
+                                    std::copy_n(decoded.texels[r]+first,last-first,pixels+at+first);
+                                    std::fill_n(layers+at+first,last-first,layer);
+                                } else if((decoded.visible>>r)&1) for(int c=first;c<last;++c) if(decoded.texels[r][c]) {
+                                    pixels[at+c]=decoded.texels[r][c];
+                                    layers[at+c]=layer;
                                 }
-                                if(altitudePlane && bg==2 && !bank && (tile&1023)==0x3e5 &&
-                                   index==113 && color==lut[0x7bff]) continue;
-                                int at=(y+r)*width+x+c;
-                                pixels[at]=color;
-                                layers[at]=(priority<<5)|(1<<bg);
                             }
-                        }
+                        };
+                        if(begin<wetRow) paintRows(begin,wetRow,false);
+                        if(wetRow<end) paintRows(wetRow,end,true);
                     }
                 }
             }
@@ -825,7 +917,9 @@ struct WorldFrame {
                   }
               }
           }
-          extend(job);
+          extend(job,zone==5 && playingOnLowerLCD(focus[1],pos[0][1],pos[1][1],rideType));
+          reset.keepCloudFade=stableDecorations && zone==5 && fadeBlack!=16;
+          if(stableDecorations && viewportStage==6) paintFirstSkyApproach(job);
           paintTrailingDecorations(job);
           if(stableDecorations) {
               paintMapRings(job);
@@ -835,6 +929,36 @@ struct WorldFrame {
         { margins::Timer cost{margins::blend}; paint3D(job); }
     }
 
+    void paintFirstSkyApproach(const LineJob& job) {
+        if(!stageObjectMap) return;
+        constexpr unsigned offset=6748;
+        const auto entry=stageObjectMap+offset;
+        const auto& art=viewportArt();
+        const auto& catalogue=art.placements[6];
+        const auto pose=std::find_if(catalogue.begin(),catalogue.end(),[](const auto& p) {
+            return p.object && p.image==0xbd && p.offset==offset;
+        });
+        if(pose==catalogue.end() || cell_read<uint16_t>(entry+2)!=0xbd) return;
+        const bool claimed=cell_read<uint8_t>(entry)==255;
+        const auto work=claimed?placement_task(0xbd,entry):0;
+        // The constructor and idle state preserve the authored angle until
+        // the first grab. Never use a rest image for a released moving chain.
+        if(work && ((cell_read<uint32_t>(work+0x1f4)&1) || cell_read<uint32_t>(work+0x204)))
+            usedFirstSky=true;
+        const auto& cell=art.frames[pose->frame];
+        if(!objects::ViewBounds{worldLeft,worldTop,width,height}.intersects(pose->x,pose->y,cell)) {
+            if(!claimed) usedFirstSky=false;
+            return;
+        }
+        if(height!=384 || usedFirstSky || std::any_of(pending_cells.begin(),pending_cells.end(),
+                                                    [](const StageCell& s){return s.firstSky;})) return;
+        unsigned painted=0,native=0;
+        currentPlacement=entry;
+        paintDecorationCell(job,cell,pose->x+cell.x-worldLeft,pose->y+cell.y-worldTop,painted,native,
+                            INT_MAX,true);
+        currentPlacement=0;
+    }
+
     // EnemyRoomHud_Create gives the label and both digits one OBJ allocation.
     // Keep their native animation relative to the centre of the visible grid,
     // independent of which LCD contains the player or how far it has scrolled.
@@ -842,7 +966,14 @@ struct WorldFrame {
         const auto task=cell_read<uint32_t>(0x0236a988);
         if(task<0x02000000 || task>0x023fffe0 || cell_read<uint32_t>(task+12)!=0x0232d5e4) return;
         const auto work=cell_read<uint32_t>(task+16);
-        if(work<0x02000000 || work>0x023ffd80 || cell_read<uint32_t>(work+0x70)!=0x0232d4c8) return;
+        if(work<0x02000000 || work>0x023ffd80) return;
+        const auto draw=cell_read<uint32_t>(work+0x70);
+        if(draw!=0x0232d4c8 && draw!=0x0232d3dc) return;
+        // Finish reuses the HUD allocation for Go! and the arrow. Their
+        // screen-relative positions must survive release of the room camera.
+        roomX=draw==0x0232d3dc ? 128 : cell_read<int32_t>(work+0x10)>>8;
+        roomY=draw==0x0232d3dc ? 48 : cell_read<int32_t>(work+0x14)>>8;
+        const unsigned bytes=draw==0x0232d3dc ? 0x800 : 0x480;
         for(int e=0;e<2;e++) {
             if(!job.oam[e]) continue;
             const auto anim=work+0x94+e*0x48;
@@ -852,8 +983,7 @@ struct WorldFrame {
             for(int n=0;n<128;n++) {
                 const auto c=view16(job.oam[e]+8*n,4);
                 if((c&0xc00) || (c>>12)!=palette) continue;
-                // The tens and units animators start at +0x280 and +0x380.
-                if(((c&1023u)<<shift)-start<0x480u) nativeSkip[e][n]=4;
+                if(((c&1023u)<<shift)-start<bytes) nativeSkip[e][n]=4;
             }
         }
     }
@@ -863,7 +993,7 @@ struct WorldFrame {
     void anchorDemo(const LineJob& job) {
         if(cell_read<uint32_t>(0x022c4570)!=3) return;
         for(unsigned i=0;i<256;++i) {
-            const auto task=0x022b49a8u+i*28;
+            const auto task=guest::usaRev0.tasks.address+i*28;
             if(cell_read<uint32_t>(task+8)!=0x02048898 ||
                cell_read<uint32_t>(task+12)!=0x02048ad4 ||
                (cell_read<uint32_t>(task+20)&1)) continue;
@@ -928,12 +1058,11 @@ struct WorldFrame {
             }
         }
         if(!found) return false;
-        const WorldViewport viewport{width,height};
         for(int y=0;y<192;++y) {
             Pixel line[256];
             render_obj_line(job.unit[0],0,y,line,256,oam,job.palette[0],*job.vram[0]);
             for(int x=0;x<256;++x) if(line[x].valid && line[x].hud) {
-                openingPixels.push_back({viewport.hudIndex(line[x].hud,x,y),line[x].color});
+                openingPixels.push_back({uint8_t(x),uint8_t(y),line[x].hud,line[x].color});
             }
         }
         return true;
@@ -960,7 +1089,61 @@ struct WorldFrame {
         return true;
     }
 
+    void prepareParkedGlider(uint32_t player) {
+        if(viewportStage!=parkedGliderStage || stageObjectMap!=parkedGliderMap ||
+           stageClock<parkedGliderClock) {
+            parkedGliderStage=viewportStage;
+            parkedGliderMap=stageObjectMap;
+            boardedGlider=false;
+        }
+        parkedGliderClock=stageClock;
+        if((viewportStage!=10 && viewportStage!=11) || !stageObjectMap) return;
+        const auto offset=viewportStage==10?13042u:14362u;
+        const auto entry=stageObjectMap+offset;
+        const auto rider=cell_read<uint32_t>(player+0x3e8);
+        if(gliderBank || (rider && cell_read<uint32_t>(rider+0x1e0)==entry))
+            boardedGlider=true;
+        if(boardedGlider || height!=384 || !projected3D || !stableDecorations) return;
+        const auto& catalogue=viewportArt().placements[viewportStage];
+        const auto pose=std::find_if(catalogue.begin(),catalogue.end(),[offset](const auto& p) {
+            return p.object && p.image==0xb5 && p.offset==offset;
+        });
+        if(pose==catalogue.end() || cell_read<uint16_t>(entry+2)!=0xb5) return;
+        const auto& frame=viewportArt().frames[pose->frame];
+        if(!objects::ViewBounds{worldLeft,worldTop,width,height}.intersects(pose->x,pose->y,frame)) return;
+        parkedGlider=&*pose;
+    }
+
+    void finishParkedGlider() {
+        const auto* pose=parkedGlider;
+        parkedGlider=nullptr;
+        if(!pose) return;
+        const auto& cell=viewportArt().frames[pose->frame];
+        const int x=pose->x+cell.x-worldLeft,y=pose->y+cell.y-worldTop;
+        // Live GX has already been composited, including the native centre.
+        // Yield the complete silhouette as soon as it owns any of the crop.
+        for(int j=std::max(0,y);j<std::min(height,y+cell.h);++j)
+            for(int i=std::max(0,x);i<std::min(width,x+cell.w);++i)
+                if((layers[j*width+i]&31)==1) return;
+        for(int j=std::max(0,y);j<std::min(height,y+cell.h);++j) {
+            for(int i=std::max(0,x);i<std::min(width,x+cell.w);++i) {
+                if((unsigned(i-dx[0])<256 && unsigned(j-dy[0])<192) ||
+                   (unsigned(i-dx[1])<256 && unsigned(j-dy[1])<192)) continue;
+                const auto rgba=cell.colors[(j-y)*cell.w+i-x];
+                if(!(rgba>>31)) continue;
+                const int at=j*width+i;
+                // Match the foreground interaction of the BG0 model.
+                const auto layer=layers[at];
+                if(cell.priority>(layer>>5) || (cell.priority==(layer>>5) && (layer&16))) continue;
+                pixels[at]=to_rgb32(rgba&0x003f3f3fu);
+                layers[at]=(cell.priority<<5)|1;
+                if(!traceOwners.empty()) traceOwners[at]=stageObjectMap+pose->offset;
+            }
+        }
+    }
+
     void paint3D(const LineJob& job) {
+        if(!(job.unit[0].dispcnt&0x0100u)) return;
         for(auto sample:margins::samples) {
             const int x=sample.x+projectionX,y=sample.y+projectionY;
             if(!projected3D && unsigned(x-dx[1])<256 && unsigned(y-dy[1])<192) continue;
@@ -1043,7 +1226,7 @@ struct WorldFrame {
 
     void paintDecorationCell(const LineJob& job,const CachedDecorationCell& cell,
                              int x,int y,unsigned& painted,unsigned& restoredNative,int tintFrom=INT_MAX,bool marginsOnly=false,
-                             bool flightCloud=false, bool cloudShadow=false) {
+                             bool flightCloud=false, bool cloudShadow=false,unsigned opacity=32) {
         const uint8_t priority=flightCloud?2:cell.priority;
         if(x+cell.w<=0 || x>=width || y+cell.h<=0 || y>=height) return;
         for(int j=std::max(0,-y);j<cell.h && y+j<height;++j) {
@@ -1068,7 +1251,8 @@ struct WorldFrame {
                 under.color=world_rgb6(pixels[at]);
                 under.target=layers[at]&31;
                 Pixel front{color&0x003f3f3fu,16,0,priority,0,true};
-                pixels[at]=to_rgb32(compose(job.unit[0],front,under));
+                const auto resolvedColor=compose(job.unit[0],front,under);
+                pixels[at]=to_rgb32(opacity==32?resolvedColor:blend5(resolvedColor,under.color,opacity));
                 layers[at]=(priority<<5)|16;
                 if(!traceOwners.empty()) {
                     traceOwners[at]=currentPlacement;
@@ -1121,7 +1305,7 @@ struct WorldFrame {
 
     objects::Task movingTask(const ViewportPlacement& p,uint32_t address) const {
         const auto& m=p.motion;
-        const unsigned clock=cell_read<uint32_t>(0x022c4584);
+        const unsigned clock=cell_read<uint32_t>(guest::usaRev0.objectClock.address);
         const unsigned phase=m.angle(clock);
         const auto work=cell_read<uint8_t>(address)==255?placement_task(p.image,address):0;
         const int ox=work?cell_read<int8_t>(work+6):0;
@@ -1271,6 +1455,11 @@ struct WorldFrame {
         spritePass.commands.push_back({i,waterRow,0,0,start,total});
     }
 
+    bool cannonCellInView(const CachedDecorationCell& cell) const {
+        return cell.x+cell.w>worldLeft && cell.y+cell.h>worldTop &&
+               cell.x<worldLeft+width && cell.y<worldTop+height;
+    }
+
     void prepareLivePlacements(const LineJob& job) {
         const auto& art=viewportArt();
         if(art.placements[viewportStage].empty()) {
@@ -1309,6 +1498,7 @@ struct WorldFrame {
             collectScenery();
             spritePass.includeParts(pending_cells,worldLeft,worldTop,width,height,dx,dy);
             spritePass.includeParts(previousCells,worldLeft,worldTop,width,height,dx,dy);
+            spritePass.finishParts();
         }
         unsigned flow[2]{};
         if(registry && viewportStage/2==1) {
@@ -1327,6 +1517,7 @@ struct WorldFrame {
             // Animated scenery frames change both bounds and pivot. Cull
             // the actual BAC frame, including its overhang at the screen edge.
             const auto type=placement.image;
+            if(placement.object && (type==0xb5 || type==0xbd)) continue;
             if(viewportStage==5 && !placement.object && type==0x53)
                 extendRaftWater(placement,frame);
             const bool scenery=registry && !placement.object &&
@@ -1341,10 +1532,20 @@ struct WorldFrame {
             }
             if(placement.object && objects::approachOnly(type)) {
                 if(!registry) continue;
+                // The map can release a cannon while its final firing pose
+                // still crosses the margin. Keep that pose as the only owner.
+                if(type==0x95 && std::any_of(cannonExit.begin(),cannonExit.end(),
+                    [&](const auto& cell){return cell.entry==address && cannonCellInView(cell);})) continue;
                 int previewY=placement.y;
-                if(objects::piston(type)) {
+                const bool piston=objects::piston(type);
+                if(piston) {
+                    // The two LCD submissions can straddle a camera or task
+                    // update. The primary batch carries the complete world pose.
+                    if(std::any_of(pending_cells.begin(),pending_cells.end(),[address](const StageCell& cell) {
+                        return cell.decoration==address && cell.livePart && !cell.engine;
+                    })) continue;
                     const auto& m=placement.motion;
-                    const unsigned clock=cell_read<uint32_t>(0x022c4584);
+                    const unsigned clock=cell_read<uint32_t>(guest::usaRev0.objectClock.address);
                     previewY=m.y(placement.y,cell_read<int16_t>(0x0206e470+m.angle(clock-1)*16));
                     inView=view.intersects(placement.x,previewY,frame);
                 }
@@ -1355,11 +1556,11 @@ struct WorldFrame {
                                                           cell_read<uint32_t>(0x022c4570))) continue;
                 auto& anchor=objectRegistry.approach(i);
                 if(!inView && !anchor.tracked) {
-                    if(type==0x7f) objectRegistry.spentMine(i,false,false,false);
+                    if(type==objects::Mine) objectRegistry.spentMine(i,false,false,false);
                     continue;
                 }
                 const bool claimed=cell_read<uint8_t>(address)==255;
-                if(type==0x7f) {
+                if(type==objects::Mine) {
                     const auto mine=claimed?placement_task(type,address):0;
                     if(objectRegistry.spentMine(i,mine!=0,
                        mine && cell_read<uint32_t>(mine+0x68)==0x0231c444)) continue;
@@ -1370,7 +1571,7 @@ struct WorldFrame {
                     const int ax=cell_read<int32_t>(actor+16)>>8,ay=cell_read<int32_t>(actor+20)>>8;
                     if(type>18) anchor.observe(ax,ay);
                     else {
-                        const auto player=cell_read<uint32_t>(0x0236ac60);
+                        const auto player=cell_read<uint32_t>(guest::usaRev0.playerWork.address);
                         const bool valid=player>=0x02000000 && player<=0x023fffe0;
                         handoff=anchor.follow(actor,stageClock,ax,ay,
                             valid?cell_read<int32_t>(player+16)>>8:ax,
@@ -1401,7 +1602,7 @@ struct WorldFrame {
                 const bool retiring=actor && type<=18 && objects::retiringEnemy(
                     cell_read<uint32_t>(actor+0x54),cell_read<uint16_t>(actor+0x5c),
                     cell_read<uint32_t>(actor+0x1f4));
-                const bool preview=visible && (handoff || retiring || objectRegistry.previewUntilClaim(i,claimed));
+                const bool preview=visible && (piston || handoff || retiring || objectRegistry.previewUntilClaim(i,claimed));
                 if(preview && type<=18) {
                     for(auto* batch:{&pending_cells,&previousCells})
                         for(auto& cell:*batch) if(cell.enemyEntry==address) cell.decoration=address;
@@ -1499,7 +1700,7 @@ struct WorldFrame {
             }
             if(sprite && objectRegistry.kind(i)==objects::Family::Swing) {
                 objects::SpriteFacts facts;
-                const auto owner=cell_read<uint32_t>(cell_read<uint32_t>(0x0236ac60)+0x3e8);
+                const auto owner=cell_read<uint32_t>(cell_read<uint32_t>(guest::usaRev0.playerWork.address)+0x3e8);
                 facts.attached=owner && cell_read<uint32_t>(owner+0x1e0)==address;
                 facts.submitted=std::find(submittedDecorations.begin(),submittedDecorations.end(),address)
                                 !=submittedDecorations.end();
@@ -1671,7 +1872,7 @@ struct WorldFrame {
                     facts.broken=state==PreviewState::Broken;
                 }
                 if(kind==objects::Family::Wall || kind==objects::Family::Crumble || kind==objects::Family::Stump) {
-                    const auto player=cell_read<uint32_t>(0x0236ac60);
+                    const auto player=cell_read<uint32_t>(guest::usaRev0.playerWork.address);
                     facts.nearPlayer=std::abs((cell_read<int32_t>(player+16)>>8)-placement.x)<=96 &&
                                      std::abs((cell_read<int32_t>(player+20)>>8)-placement.y)<=96;
                 }
@@ -1851,7 +2052,7 @@ struct WorldFrame {
                 // The textured crest is a separate OBJ on Android. It
                 // must sit behind the glider along with the solid BG2 fill.
                 const auto& p=art.placements[viewportStage][cmd.index];
-                const bool bank=gliderBank && !p.object && p.x>=11456 && p.x<12672;
+                const bool bank=gliderBank && !p.object && inGliderBank(p.x);
                 const bool cloud=bank && p.image==0x97;
                 const bool shadow=bank && p.image>=0xdd && p.image<=0xe0;
                 paintDecorationCell(job,cell,pose.x+cell.x-worldLeft,pose.y+cell.y-worldTop,
@@ -1875,6 +2076,7 @@ struct WorldFrame {
         const auto& catalogue=art.placements[viewportStage];
         for(unsigned i=0;i<catalogue.size();++i) {
             const auto& placement=catalogue[i];
+            if(placement.object && (placement.image==0xb5 || placement.image==0xbd)) continue;
             if((placement.object && objects::approachOnly(placement.image)) ||
                wheelShaft(placement) || (!placement.object && water_decoration(placement.image)) ||
                placement.motion.active() ||
@@ -1894,7 +2096,7 @@ struct WorldFrame {
             if(placement.object && placement.image==0x7a) {
                 // The guest claims the event before the first sprite submission.
                 // Keep the rest pose until the grip draws or the player attaches.
-                const auto owner=cell_read<uint32_t>(cell_read<uint32_t>(0x0236ac60)+0x3e8);
+                const auto owner=cell_read<uint32_t>(cell_read<uint32_t>(guest::usaRev0.playerWork.address)+0x3e8);
                 if((owner && cell_read<uint32_t>(owner+0x1e0)==address) ||
                    std::find(submittedDecorations.begin(),submittedDecorations.end(),address)
                        !=submittedDecorations.end()) continue;
@@ -1957,7 +2159,7 @@ struct WorldFrame {
     // Stage_IsGravityFlipped and Stage_GetSplitLineY, using the live camera map.
     bool invertedRing(int x,int y) const {
         if(viewportStage!=12 && viewportStage!=13) return false;
-        const auto map=cell_read<uint32_t>(0x0236aad8+0x13c);
+        const auto map=cell_read<uint32_t>(guest::usaRev0.stageCamera.address+0x13c);
         const int w=cell_read<uint16_t>(map),h=cell_read<uint16_t>(map+2);
         if(!w || w>1024 || h>1024) return false;
         int start=-1,split=0;
@@ -1984,7 +2186,7 @@ struct WorldFrame {
         if(tile>=1024) return;
         CachedDecorationCell poses[2]{};
         unsigned painted=0,native=0;
-        auto draw=[&](uint32_t address,int x,int y,bool flip) {
+        auto draw=[&](uint32_t address,int x,int y,bool flip,unsigned opacity=32) {
             const int left=x-worldLeft-8;
             if(left<=-16 || left>=width || y<worldTop-16 || y>=worldTop+height+16) return;
             auto& cell=poses[flip];
@@ -2010,7 +2212,8 @@ struct WorldFrame {
                     cell.colors=frames[flip].colors;
             }
             currentPlacement=address;
-            paintDecorationCell(job,cell,left,y-worldTop-(flip?0:16),painted,native);
+            paintDecorationCell(job,cell,left,y-worldTop-(flip?0:16),painted,native,
+                                INT_MAX,opacity<32,false,false,opacity);
             currentPlacement=0;
         };
         // The map can be claimed one submission before the first native OBJ.
@@ -2022,6 +2225,22 @@ struct WorldFrame {
             const auto address=word(slot+24);
             if(address<map || address-map>=0x100000) continue;
             draw(address,int32_t(word(slot))>>8,int32_t(word(slot+4))>>8,half(slot+18)&0x8000);
+        }
+        for(unsigned i=0;i<scatterExits.size();++i) {
+            auto& exit=scatterExits[i];
+            if(exit.manager!=work) continue;
+            const unsigned age=stageClock-exit.tick;
+            // Keep a short cosmetic exit after the original unload. Do not
+            // reappear on a reversal, take over a reused slot, or add pickups.
+            if(age>=8 || age>=exit.timer || half(work+0x1a0+i*28+16)) {
+                exit={};
+                continue;
+            }
+            if(!age || ((exit.timer-age)<=32 && !((exit.timer-age)&2))) continue;
+            const bool flip=(exit.flags&0x8000)!=0;
+            const int x=(exit.x+int(age)*exit.vx)>>8;
+            const int y=(exit.y+int(age)*(flip?-exit.vy:exit.vy))>>8;
+            draw(0x04000000u+i,x,y,flip,32-age*4);
         }
         for(int by=std::max(0,worldTop-16)/256;by<rows && by*256<worldTop+height+16;++by)
         for(int bx=std::max(0,worldLeft-8)/256;bx<cols && bx*256<worldLeft+width+8;++bx) {
@@ -2064,70 +2283,11 @@ struct WorldFrame {
         }
     }
 
-    // Water Palace reserves the first two 32x8 OBJ tiles in palette 3.
-    // The guest submits eight tiles per LCD and may omit both LCDs in the gap.
-    // ZoneFx_Zone2_LoadSprites allocates after the attract-mode labels.
-    // Resolve both animators before suppressing any native crest cells.
-    unsigned surfaceAttr[2]{}, surfaceStep[2]{};
-    bool resolveSurface(const LineJob& job) {
-        const auto fx=cell_read<uint32_t>(0x0236ac18);
-        if(fx<0x02000000 || fx>0x023ff6b0) return false;
-        for(int e:{0,1}) {
-            const auto anim=fx+0x8bc+e*0x48;
-            const auto base=cell_read<uint32_t>(0x02072c70+4*e);
-            const auto offset=cell_read<uint32_t>(anim+0x34)-base;
-            const auto bank=cell_read<uint16_t>(anim+0x44);
-            const unsigned stride=32u<<((job.unit[e].dispcnt>>20)&3);
-            if(!base || bank>15 || stride>128 || offset%stride || offset>1024*stride-256)
-                return false;
-            surfaceAttr[e]=(bank<<12)|(offset/stride);
-            surfaceStep[e]=128/stride;
-        }
-        return true;
-    }
+#include "world_water.inc"
 
-    bool surfaceTile(int e,unsigned a,unsigned b,unsigned c) const {
-        return (a&0xff00)==0x4000 && (b&0xfe00)==0x4000 &&
-               (c==surfaceAttr[e] || c==surfaceAttr[e]+surfaceStep[e]);
-    }
+#include "world_margin_objects.inc"
 
-    void paintWaterSurface(const LineJob& job) {
-        const int top=waterRow-4;
-        if(top>=height || top+8<=0) return;
-        auto& strip=surfaceStrip;
-        strip.colors.assign(64*8,0);
-        for(int part=0;part<2;++part) {
-            alignas(4) uint16_t obj[]={0x4000,0x4000,uint16_t(surfaceAttr[0]+part*surfaceStep[0]),0};
-            for(int row=0;row<8;++row) {
-                Pixel line[32]{};
-                render_obj_line(job.unit[0],0,row,line,32,reinterpret_cast<const uint8_t*>(obj),
-                                job.palette[0],*job.vram[0],nullptr,false,-1,0,256,1);
-                for(int x=0;x<32;++x) if(line[x].valid)
-                    strip.colors[row*64+part*32+x]=0x80000000u|line[x].color;
-            }
-        }
-        unsigned painted=0,native=0;
-        for(int x=(dx[0]&63)-64;x<width;x+=64)
-            paintDecorationCell(job,strip,x,top,painted,native);
-    }
-
-    // The projected OBJ path may use a dry palette even after native
-    // scanout has switched underwater. Match the cell against the actual
-    // idle artwork before tinting. Never recolour animation or reused VRAM.
-    const CachedDecorationCell* dryReference(int x,int y,const StageCell& cell,int& offset) const {
-        if(submergedObjects.empty() || y+cell.h<=waterRow) return nullptr;
-        for(const auto* p:submergedObjects) {
-            const auto& frame=viewportArt().frames[p->frame];
-            const int col=x+worldLeft-p->x-frame.x, row=y+worldTop-p->y-frame.y;
-            if(col<0 || row<0 || col+cell.w>frame.w || row+cell.h>frame.h) continue;
-            if(!p->object && (cell.w!=frame.w || cell.h!=frame.h)) continue;
-            offset=row*frame.w+col;
-            return &frame;
-        }
-        return nullptr;
-    }
-
-    void extend(const LineJob& job) {
+    void extend(const LineJob& job,bool lowerPlay) {
         // Preserve native occlusion on both LCDs. Process A before B
         // so equal-priority copies of one object only blend once.
         static unsigned frames,painted,edges,whole,left,right,above,below;
@@ -2137,8 +2297,7 @@ struct WorldFrame {
         // bring back a barrel whose base was already clipped away.
         std::vector<uint32_t> visibleCannons;
         for(const auto& c:cannonExit) {
-            if(c.x+c.w<=worldLeft || c.y+c.h<=worldTop || c.x>=worldLeft+width ||
-               c.y>=worldTop+height) continue;
+            if(!cannonCellInView(c)) continue;
             if(std::find(visibleCannons.begin(),visibleCannons.end(),c.entry)!=visibleCannons.end())
                 continue;
             if(std::none_of(pending_cells.begin(),pending_cells.end(),
@@ -2149,7 +2308,10 @@ struct WorldFrame {
             return std::find(visibleCannons.begin(),visibleCannons.end(),c.entry)==visibleCannons.end();
         }),cannonExit.end());
         const size_t retired=cannonExit.size();
+        const bool fadeClouds=stableDecorations && viewportStage/2==5;
+        if(fadeClouds) anchorAltitudeClouds(job,lowerPlay,&altitudeCloudFade,stageClock,pauseHud);
         order_projected_cells(pending_cells);
+        const auto scatterEngines=claimScatteredRings(job);
         // The two cameras can differ by a few pixels. Extend the entire
         // SwingSky bubble from the LCD nearest its submitted origin.
         int promptEngine=-1,nearestPrompt=INT_MAX;
@@ -2175,11 +2337,22 @@ struct WorldFrame {
             if(s.promptDistance>=0 && e!=promptEngine) continue;
             if(drawSurface && surfaceTile(e,s.oam[0],s.oam[1],s.oam[2])) continue;
             if(openingHud && (s.oam[2]&0xfc00)==0x1800) continue;
+            const int scatterEngine=s.scatterSlot>=0?scatterEngines[s.scatterSlot]:-1;
+            if(scatterEngine>=0 && scatterEngine!=e) continue;
             const bool managed=s.decoration && std::find(managedPlacements.begin(),managedPlacements.end(),
                                                         s.decoration)!=managedPlacements.end();
             if(managed && (!s.livePart || e)) continue;
+            const bool claimed=managed || (stableDecorations && s.cloudY);
+            const unsigned cloudOpacity=fadeClouds && s.cloudY ?
+                altitudeCloudFade.opacity(s.cloudY==164) : AltitudeCloudFade::opaque;
+            if(!cloudOpacity) continue;
             const int x=managed?s.decorationX-worldLeft:s.x+dx[e];
             const int y=managed?s.decorationY-worldTop:s.y+dy[e];
+            const bool edgeTrace=s.edgeTrace && (stageClock==50 || stageClock==54 ||
+                                                 stageClock==182 || stageClock==186);
+            if(edgeTrace)
+                fprintf(stderr,"edge-project %u %u %d %d %d %d %d %u %u\n",
+                    stageClock,s.edgeTrace,e,x,y,s.w,s.h,s.submission,s.oam[2]);
             if(!job.vram[e]) continue;
             if(!s.cannon && (x>=width || x+s.w<=0 || y>=height || y+s.h<=0)) continue;
             int texelOffset=0;
@@ -2192,6 +2365,7 @@ struct WorldFrame {
             }
             if(cached) cached->colors.assign(s.w*s.h,0);
             const unsigned before=painted;
+            unsigned edgeOpaque=0;
             const int firstRow=cached?0:std::max(0,-y);
             const int lastRow=cached?s.h:std::min(s.h,height-y);
             for(int row=firstRow;row<lastRow;++row) {
@@ -2219,8 +2393,9 @@ struct WorldFrame {
                     // ahead and leave a displaced outline around the native
                     // sprite. Only explicitly claimed tasks replace native OBJ.
                     if(!line[i].valid) continue;
-                    if(!managed && ((unsigned(px-dx[0])<256 && unsigned(py-dy[0])<192) ||
-                                    (unsigned(px-dx[1])<256 && unsigned(py-dy[1])<192))) continue;
+                    if(edgeTrace) ++edgeOpaque;
+                    if(!claimed && scatterEngine<0 && ((unsigned(px-dx[0])<256 && unsigned(py-dy[0])<192) ||
+                                                      (unsigned(px-dx[1])<256 && unsigned(py-dy[1])<192))) continue;
                     int at=py*width+px;
                     auto layer=layers[at];
                     const unsigned priority=layer>>5;
@@ -2228,10 +2403,18 @@ struct WorldFrame {
                     Pixel under{};
                     under.color=world_rgb6(pixels[at]);
                     under.target=layer&31;
-                    pixels[at]=to_rgb32(compose(job.unit[e],line[i],under));
-                    layers[at]=(line[i].priority<<5)|16;
+                    const auto color=compose(job.unit[e],line[i],under);
+                    pixels[at]=to_rgb32(cloudOpacity==AltitudeCloudFade::opaque ? color :
+                                       blend5(color,under.color,cloudOpacity-1));
+                    // A partially transparent cloud still reveals the blend
+                    // destination underneath. Keep it available to effects
+                    // such as the translucent boost trail drawn over it.
+                    const unsigned target=cloudOpacity==AltitudeCloudFade::opaque ? 16 : 16|under.target;
+                    layers[at]=(line[i].priority<<5)|target;
                     if(s.crane) craneSprites.emplace_back(s.crane,at);
-                    if(!traceOwners.empty()) traceOwners[at]=sweepFile()?(managed?5u:6u+e):2u;
+                    if(!traceOwners.empty()) traceOwners[at]=
+                        scatterEngine>=0 && !sweepFile()?0x04000100u+unsigned(s.scatterSlot):
+                        sweepFile()?(claimed?5u:6u+e):2u;
                     painted++;
                     left+=px<dx[0]; right+=px>=dx[0]+256;
                     above+=py<dy[0]; below+=py>=dy[0]+192;
@@ -2241,6 +2424,8 @@ struct WorldFrame {
                 if(s.x<256 && s.x+s.w>0 && s.y<192 && s.y+s.h>0) ++edges;
                 else ++whole;
             }
+            if(edgeTrace) fprintf(stderr,"edge-paint %u %u %d %d %d %u %u\n",
+                stageClock,s.edgeTrace,e,x,y,edgeOpaque,painted-before);
         }
         for(size_t i=0;i<retired;++i) {
             const auto& c=cannonExit[i];
@@ -2256,337 +2441,8 @@ struct WorldFrame {
         }
     }
 
-    static std::FILE* traceFile() {
-        static std::FILE* trace=[] {
-            auto* enabled=std::fopen("viewport-trace.on","rb");
-            if(!enabled) return static_cast<std::FILE*>(nullptr);
-            std::fclose(enabled);
-            auto* out=std::fopen("viewport-trace.bin","wb");
-            if(out) std::fwrite("VPT2",4,1,out);
-            return out;
-        }();
-        return trace;
-    }
+#include "world_trace.inc"
 
-    inline static std::vector<unsigned> colorStops;
-    static std::FILE* colorFile() {
-        static std::FILE* out=[] {
-            auto* flag=std::fopen("colors.on","rb");
-            if(!flag) return static_cast<std::FILE*>(nullptr);
-            unsigned tick;
-            while(std::fscanf(flag,"%u",&tick)==1) colorStops.push_back(tick);
-            std::fclose(flag);
-            return std::fopen("colors.bin","wb");
-        }();
-        return out;
-    }
-
-    // Post-overlay RGB in placement-local coordinates. Only pixels that
-    // survived both native LCDs and the projected 3D pass retain ownership.
-    void traceColors() const {
-        auto* out=colorFile();
-        if(!out || !stageClock || !stableDecorations || !stageObjectMap || traceOwners.empty()) return;
-        // The last frame has been sent to Android. Hold the next submission
-        // until the host captures the Surface, with a bounded timeout.
-        static unsigned previous=0;
-        if(std::find(colorStops.begin(),colorStops.end(),previous)!=colorStops.end()) {
-            if(auto* ready=std::fopen("colors.ready","w")) {
-                std::fprintf(ready,"%u",previous);
-                std::fclose(ready);
-                for(int i=0;i<500;++i) {
-                    auto* waiting=std::fopen("colors.ready","r");
-                    if(!waiting) break;
-                    std::fclose(waiting);
-                    std::this_thread::sleep_for(std::chrono::milliseconds(20));
-                }
-            }
-        }
-        previous=stageClock;
-        const auto player=cell_read<uint32_t>(0x0236ac60);
-        auto record=[&](int kind,int offset,int wx,int wy,uint32_t address,int source,uint32_t slot=0) {
-            const int x=wx-worldLeft,y=wy-worldTop;
-            const int32_t header[]={int(stageClock),viewportStage,width,height,kind,offset,
-                wx,wy,x,y,source,slot?int(cell_read<uint16_t>(slot+18)):int(cell_read<uint8_t>(address)),
-                cell_read<int32_t>(player+16),cell_read<int32_t>(player+20),
-                cell_read<uint16_t>(player+0x3ae),cell_read<uint16_t>(slot?slot+16:player+0x350)};
-            uint32_t crop[80][32]{};
-            for(int j=std::max(0,40-y);j<80 && y+j-40<height;++j)
-                for(int i=std::max(0,16-x);i<32 && x+i-16<width;++i) {
-                    const int at=(y+j-40)*width+x+i-16;
-                    crop[j][i]=(pixels[at]&0xffffffu)|(traceOwners[at]==address?0xff000000u:0u);
-                }
-            std::fwrite(header,sizeof(header),1,out);
-            std::fwrite(crop,sizeof(crop),1,out);
-        };
-        // An optional swing probe follows the grip through the map-to-task
-        // handoff and records attachment independently of the rendered cells.
-        static unsigned swingOffset=[] {
-            auto* file=std::fopen("swing.on","r");
-            unsigned offset=0;
-            if(file) {
-                if(std::fscanf(file,"%u",&offset)!=1) offset=0;
-                std::fclose(file);
-            }
-            return offset;
-        }();
-        if(swingOffset && swingOffset<0x100000) {
-            for(const auto& p:viewportArt().placements[viewportStage]) {
-                if(!p.object || p.image!=0x7a || p.offset!=swingOffset) continue;
-                const auto address=stageObjectMap+p.offset;
-                const auto owner=cell_read<uint32_t>(player+0x3e8);
-                const bool attached=owner && cell_read<uint32_t>(owner+0x1e0)==address;
-                record(p.image,p.offset,p.x-144,p.y+64,address,
-                       attached?2:cell_read<uint8_t>(address)==255?1:0);
-            }
-            std::fflush(out);
-            return;
-        }
-        static int rx=0,ry=0,entry=0,dynamic=0;
-        static const bool ring=[] {
-            auto* f=std::fopen("ring.on","r");
-            if(!f) return false;
-            const bool ok=std::fscanf(f,"%d%d%d%d",&rx,&ry,&entry,&dynamic)>=3;
-            std::fclose(f);
-            return ok;
-        }();
-        if(ring) {
-            const auto address=cell_read<uint32_t>(0x0236aaa0)+entry;
-            const auto work=cell_read<uint32_t>(cell_read<uint32_t>(0x0236ac80)+16);
-            int source=cell_read<uint8_t>(address)==255?2:0;
-            for(unsigned i=0;i<64;++i) {
-                const auto slot=work+0x1a0+28*i;
-                if(!cell_read<uint16_t>(slot+16)) continue;
-                const auto origin=cell_read<uint32_t>(slot+24);
-                if(origin==address) source=1;
-                // In dynamic probes, also follow each attracted or lost ring.
-                // Keep its slot, flags and lifetime alongside the final RGB.
-                if(dynamic && (cell_read<uint16_t>(slot+18)&0x3000))
-                    record(257,i,cell_read<int32_t>(slot)>>8,cell_read<int32_t>(slot+4)>>8,
-                           origin,origin==address?1:0,slot);
-            }
-            record(256,entry,rx,ry,address,source);
-        } else for(unsigned index=0;index<viewportArt().placements[viewportStage].size();++index) {
-            const auto& p=viewportArt().placements[viewportStage][index];
-            const bool decoration=!p.object && ((p.image>=0x31 && p.image<=0x34) || water_decoration(p.image));
-            const bool extra=p.object?leaf_breakable(p.image):perched_bird(p.image);
-            if(extra && resolved.empty()) continue;
-            if(!extra && !decoration && (!p.object || (!interactive_preview(p.image) &&
-                                                   !is_viewport_spring(p.image)))) continue;
-            if(!resolved.empty() && resolved[index].owned()) {
-                const auto& pose=resolved[index];
-                const int x=pose.x-worldLeft,y=pose.y-worldTop;
-                if(x+16>0 && x-16<width && y+40>0 && y-40<height)
-                    record(p.image,p.offset,pose.x,pose.y,pose.address,int(pose.source));
-                continue;
-            }
-            const auto address=(p.object?stageObjectMap:stageDecorationMap)+p.offset;
-            const auto* land=p.object && p.image==0x51?platform(address):nullptr;
-            const int wx=p.x,wy=land?land->y:p.y;
-            const int x=wx-worldLeft,y=wy-worldTop;
-            if(x+16<=0 || x-16>=width || y+40<=0 || y-40>=height) continue;
-            if(land || decoration) {
-                record(p.image,p.offset,wx,wy,address,land?(land->hidden?2:land->live?1:0):
-                       (cell_read<uint8_t>(address)==255?1:0));
-                continue;
-            }
-            const bool live=std::any_of(livePlacements.begin(),livePlacements.end(),
-                [address](const auto& item){return item.address==address;});
-            const bool managed=std::find(managedPlacements.begin(),managedPlacements.end(),
-                                         address)!=managedPlacements.end();
-            record(p.image,p.offset,p.x,p.y,address,live?1:managed?0:2);
-        }
-        std::fflush(out);
-    }
-
-    // Disposable emulator probe. The high byte identifies the winning
-    // layer on the final world grid, independent of Android output scaling.
-    inline static std::vector<unsigned> sweepStops;
-    inline static bool sweepLayers=false;
-    inline static bool sweepTasks=false;
-    static std::FILE* sweepFile() {
-        static auto* out=[]() -> std::FILE* {
-            auto* flag=std::fopen("sweep.once","r");
-            if(!flag) return nullptr;
-            unsigned tick;
-            while(std::fscanf(flag,"%u",&tick)==1) sweepStops.push_back(tick);
-            const int mode=std::fgetc(flag);
-            sweepLayers=mode=='L';
-            sweepTasks=mode=='A';
-            std::fclose(flag);
-            std::remove("sweep.once");
-            return std::fopen("sweep.bin","wb");
-        }();
-        return out;
-    }
-    // Sample independently of drawing and of the selected image ticks.
-    // USA task work points to the map record or, for children, its parent.
-    void traceAssemblyTasks() const {
-        const auto word=cell_read<uint32_t>;
-        const auto tail=word(0x022b4580);
-        auto task=word(0x022b457c);
-        fprintf(stderr,"assembly-clock %u %d %d\n",stageClock,worldLeft,worldTop);
-        const auto rider=word(0x0236ac60);
-        if(rider>=0x02000000 && rider<=0x023ffc00)
-            fprintf(stderr,"assembly-rider %u %u %d %d\n",stageClock,word(rider+0x3e8),
-                    cell_read<int32_t>(rider+16),cell_read<int32_t>(rider+20));
-        for(int n=0;n<256 && task!=tail;++n,task=word(task+4)) {
-            if(task<0x02000000 || task>0x023fffe0) break;
-            auto work=word(task+16);
-            if(work<0x02000000 || work>0x023ffe10) continue;
-            if((viewportStage==6 || viewportStage==7) &&
-               (word(work+0x68)==0x0232f53c || word(work+0x70)==0x023180d8))
-                fprintf(stderr,"sky %u %x %x %d %d %d %d %x %x\n",stageClock,work,word(work+0x68),
-                    int(word(work+16))>>8,int(word(work+20))>>8,int(word(work+28))>>8,
-                    int(word(work+32))>>8,word(work+0x54),word(work+0x88));
-            for(auto owner:{work,word(work+0x88)}) {
-                if(owner<0x02000000 || owner>0x023ffe10) continue;
-                const bool dc=owner==work && word(task+12)==0x023265d8;
-                const auto base=dc?stageDecorationMap:stageObjectMap;
-                const auto entry=word(owner+(dc?0x184:0x1e0));
-                if(!base || entry<base || entry-base>=65536 || entry>0x023ffffc) continue;
-                const auto kind=cell_read<uint16_t>(entry+2);
-                if(dc ? (kind!=0x41 && kind!=0xe8) :
-                    (kind!=0x7f && kind!=0x82 && kind!=0xa0 && kind!=0xa1 &&
-                     kind!=0xa8 && kind!=0xae)) continue;
-                fprintf(stderr,"assembly-task %u %u %u %u %u %u %d %d %u\n",
-                        stageClock,unsigned(kind),entry-base,owner,work,word(work+0x70),
-                        cell_read<int32_t>(work+16),cell_read<int32_t>(work+20),word(work+8));
-                break;
-            }
-        }
-    }
-    void traceSweep() const {
-        auto* out=sweepFile();
-        if(out && sweepTasks && !sweepStops.empty()) traceAssemblyTasks();
-        if(!out || traceOwners.empty() || sweepStops.empty() || stageClock<sweepStops.back()) return;
-        sweepStops.pop_back();
-        if(viewportStage/2==1 || viewportStage/2==3) {
-            fprintf(stderr,"scenery %u %d %u\n",stageClock,waterRow,cell_read<uint16_t>(0x0236a2bc));
-            for(const auto& actor:sceneryActors) {
-                fprintf(stderr,"actor-dc %u %u %d %d %u %u\n",stageClock,actor.entry-stageDecorationMap,
-                        actor.x,actor.y,actor.mask,actor.animation);
-            }
-        }
-        if(viewportStage/2==3 && stageObjectMap) {
-            auto task=cell_read<uint32_t>(0x022b457c);
-            const auto tail=cell_read<uint32_t>(0x022b4580);
-            for(int i=0;i<256 && task!=tail && task>=0x02000000 && task<=0x023fffe4;
-                ++i,task=cell_read<uint32_t>(task+4)) {
-                if(cell_read<uint32_t>(task+12)!=0x02319390) continue;
-                const auto work=cell_read<uint32_t>(task+16);
-                if(work<0x02000000 || work>0x023ffe08) continue;
-                const auto entry=cell_read<uint32_t>(work+0x1e0);
-                if(entry<stageObjectMap || entry>0x023ffff4) continue;
-                fprintf(stderr,"switch-task %u %u %d %d %u %u\n",stageClock,entry-stageObjectMap,
-                    cell_read<int32_t>(work+16),cell_read<int32_t>(work+20),
-                    cell_read<uint32_t>(work+0x1f4),unsigned(cell_read<uint16_t>(work+0x5c)));
-            }
-        }
-        if(viewportStage/2==2 || viewportStage/2==5) {
-            // Count hidden and activated glider tasks independently of pixels.
-            unsigned hidden=0,active=0;
-            auto task=cell_read<uint32_t>(0x022b457c);
-            const auto tail=cell_read<uint32_t>(0x022b4580);
-            for(int i=0;i<256 && task!=tail && task>=0x02000000 && task<=0x023fffe4;
-                ++i,task=cell_read<uint32_t>(task+4)) {
-                const auto destructor=cell_read<uint32_t>(task+12);
-                if(destructor!=0x022fb9c8 && destructor!=0x023142e8) continue;
-                const auto work=cell_read<uint32_t>(task+16);
-                if(work<0x02000000 || work>0x023ffe08) continue;
-                const auto state=cell_read<uint32_t>(work+0x68);
-                if(destructor==0x023142e8 || state==0x0230c1c8 || state==0x0230c2d0) {
-                    const auto entry=cell_read<uint32_t>(work+0x1e0);
-                    if(entry>=stageObjectMap && entry-stageObjectMap<0x100000 && entry<=0x023ffff4)
-                        fprintf(stderr,"depth %u %u %u %d %d %d %u\n",stageClock,entry-stageObjectMap,
-                            cell_read<uint16_t>(entry+2),cell_read<int32_t>(work+16),cell_read<int32_t>(work+20),
-                            cell_read<int32_t>(work+24),unsigned(cell_read<uint16_t>(work+0x5c)&0x20));
-                }
-                if(state==0x0230c2d0) ++hidden;
-                if(state==0x0230c1c8) ++active;
-            }
-            fprintf(stderr,"glider %u %d %u %u\n",stageClock,cell_read<int16_t>(0x022c4ef8),hidden,active);
-        }
-        const int info[]={viewportStage,int(stageClock),width,height,worldLeft,worldTop,dx[0],dy[0],dx[1],dy[1]};
-        std::fwrite(info,sizeof(info),1,out);
-        std::vector<uint32_t> image(width*height);
-        for(int i=0;i<width*height;++i) {
-            auto id=traceOwners[i];
-            unsigned tag=(id>>31)?(8+((id>>7)&1)):(id>=0x02000000?10:id);
-            // Opt-in evidence for occlusion checks. Keep default sweep bytes unchanged.
-            if(sweepLayers) tag|=(layers[i]>>5)<<4;
-            image[i]=(pixels[i]&0xffffff)|(tag<<24);
-        }
-        std::fwrite(image.data(),4,image.size(),out);
-        if(sweepStops.empty()) {
-            std::fflush(out);
-            std::fprintf(stderr,"sweep complete\n");
-        }
-    }
-    void tracePlacements() const {
-        traceSweep();
-        if(margins::tracePlayer() && projected3D) {
-            // The next pose may have latched during scanout.
-            const int cx=modelX,cy=modelY;
-            int visible=0;
-            for(int y=std::max(cy-20,0);y<std::min(cy+20,height);++y)
-                for(int x=std::max(cx-20,0);x<std::min(cx+20,width);++x)
-                    visible+=(layers[y*width+x]&31)==1;
-            fprintf(stderr,"motion coverage %u %d %d %d %d %d\n",
-                stageClock,cx,cy,cx-projectionX,cy-projectionY,visible);
-        }
-        reportWriter();
-        traceColors();
-        auto* trace=traceFile();
-        if(!trace || !stageDecorationMap || viewportStage!=0) return;
-        const bool reversal=stageClock>=960 && stageClock<=1900;
-        const bool springSection=stageClock>=4520 && stageClock<=5320;
-        if(!reversal && !springSection) return;
-        constexpr int size=48;
-        const auto player=cell_read<uint32_t>(0x0236ac60);
-        const int32_t playerX=cell_read<int32_t>(player+16),playerY=cell_read<int32_t>(player+20);
-        const int playerRings=cell_read<uint16_t>(player+0x3ae);
-        const int playerSpeed=cell_read<int16_t>(player+0x34);
-        // Map offset and authored world position for the reversal route.
-        struct Probe { int offset,x,y; bool object; };
-        constexpr Probe reversals[]={{8828,6416,2104,false},{8840,6424,2048,false},
-                                     {8808,6456,2168,false},{7888,6544,1984,true}};
-        constexpr Probe springs[]={{8082,11384,1920,true},{8094,11264,1832,true},
-                                   {8694,11776,2096,true},{9408,13096,2304,true}};
-        const auto& probes=reversal?reversals:springs;
-        for(const auto& probe:probes) {
-            const int x=probe.x-worldLeft-size/2,y=probe.y-worldTop-size/2;
-            uint8_t entryX=0;
-            const uint32_t address=(probe.object?stageObjectMap:stageDecorationMap)+probe.offset;
-            read(address,entryX);
-            const int cached=std::count_if(decorationCells.begin(),decorationCells.end(),
-                                            [address](const auto& cell){return cell.entry==address;});
-            int screen=0;
-            for(int engine=0;engine<2;++engine) {
-                if(x+size/2>=dx[engine] && x+size/2<dx[engine]+256 &&
-                   y+size/2>=dy[engine] && y+size/2<dy[engine]+192) screen|=1<<engine;
-            }
-            const bool live=std::any_of(livePlacements.begin(),livePlacements.end(),
-                                        [address](const auto& item){return item.address==address;});
-            const int32_t header[]={int32_t(stageClock),probe.offset,x,y,width,height,screen,entryX==255,cached,
-                                    playerX,playerY,playerRings,playerSpeed,live};
-            std::fwrite(header,sizeof(header),1,trace);
-            uint32_t crop[size]{};
-            for(int row=0;row<size;++row) {
-                for(int col=0;col<size;++col) {
-                    const bool inside=unsigned(y+row)<unsigned(height) && unsigned(x+col)<unsigned(width);
-                    const int at=(y+row)*width+x+col;
-                    const bool owner=inside && !traceOwners.empty() && traceOwners[at]==address;
-                    crop[col]=inside ? (pixels[at]&0x00ffffffu)|(owner?0xff000000u:0) : 0;
-                }
-                std::fwrite(crop,sizeof(crop),1,trace);
-            }
-        }
-        std::fflush(trace);
-    }
-
-    // After both LCDs and the projected polygons have resolved, fill any
-    // missing shaft cells. Use the USA flat wheel only when no live blade
-    // is present. Never paint through the holes of a rotating model.
     void finishWheels() {
         if(wheelFallbacks.empty()) return;
         const auto& art=viewportArt();
@@ -2647,7 +2503,7 @@ struct WorldFrame {
             if(parent<0x02000000 || parent>0x023ffe10) continue;
             const auto entry=word(parent+0x1e0);
             if(entry<stageObjectMap || entry-stageObjectMap>=65536 || entry>0x023ffff4 ||
-               cell_read<uint16_t>(entry+2)!=0xa8) continue;
+               cell_read<uint16_t>(entry+2)!=objects::Crane) continue;
             live.push_back(entry);
             auto old=std::find_if(craneTips.begin(),craneTips.end(),
                 [entry](const auto& tip){return tip.entry==entry;});
@@ -2708,85 +2564,8 @@ struct WorldFrame {
         }),craneTips.end());
     }
 
-    void targetHint() {
-        if(!rush_hud::reticle || pauseHud || openingAlpha || fadeBlack || flightWhite) return;
-        const unsigned player=cell_read<uint32_t>(0x0236ac60);
-        if(player<0x02000000 || player>0x023ffc00 || (player&3) ||
-           cell_read<uint32_t>(player+0x32c)&0x40 || cell_read<uint32_t>(player+0x58)&1) return;
-        const unsigned target=cell_read<uint32_t>(player+0x3dc);
-        if(target<0x02000000 || target>0x023ffe80 || (target&3) ||
-           cell_read<uint8_t>(target)!=2 || cell_read<uint32_t>(target+0x54)&4) return;
-        const int x=cell_read<int32_t>(target+16),y=cell_read<int32_t>(target+20);
-        const int dx=int((int64_t(x)-cell_read<int32_t>(player+16))>>8);
-        const int dy=int((int64_t(y)-cell_read<int32_t>(player+20))>>8);
-        if(!rush_hud::inRange(dx,dy,cell_read<uint8_t>(player+5))) return;
-        int cx=(x>>8)-worldLeft,cy=(y>>8)-worldTop;
-        // Map objects often originate at their feet. Only use an owned
-        // ObjRect to center the artwork. Range still uses the guest origin.
-        const auto box=target+0x134;
-        if(cell_read<uint32_t>(box+0x18)==target) {
-            const int mx=(cell_read<int16_t>(box+12)+cell_read<int16_t>(box+16))/2;
-            const int my=(cell_read<int16_t>(box+14)+cell_read<int16_t>(box+18))/2;
-            const auto flip=cell_read<uint16_t>(target+0x5c);
-            cx+=(flip&1)?-mx:mx;
-            cy+=(flip&2)?-my:my;
-        }
-        rush_hud::brackets(pixels,width,height,cx,cy);
-    }
+#include "world_hud.inc"
 
-    void overlay() {
-        finishCraneTips();
-        if(openingAlpha) {
-            // BG0 already carries the white transition. High-priority stage
-            // tiles and the reconstructed surface can sit above it even
-            // inside the original LCD, unlike the title and player.
-            for(int y=0;y<height;++y) for(int x=0;x<width;++x) {
-                const auto layer=layers[y*width+x]&31;
-                const bool surface=drawSurface && layer==16 && unsigned(y-waterRow+4)<8;
-                if(unsigned(x-projectionX)<256 && unsigned(y-projectionY)<192 &&
-                   (layer==1 || (layer==16 && !surface))) continue;
-                auto& c=pixels[y*width+x];
-                c=to_rgb32(blend5(0x003f3f3f,world_rgb6(c),openingAlpha));
-            }
-        }
-        targetHint(); // Observe the fade before its strength is consumed.
-        // Native HUD texels receive master brightness during LCD scanout.
-        // Apply the same fade once to the expanded world underneath.
-        if(fadeBlack) {
-            for(int i=0;i<width*height;++i)
-                pixels[i]=to_rgb32(darken(world_rgb6(pixels[i]),fadeBlack,15u));
-            fadeBlack=0;
-        }
-        if(flightWhite && !openingAlpha) {
-            for(int i=0;i<width*height;++i)
-                pixels[i]=to_rgb32(brighten(world_rgb6(pixels[i]),flightWhite,0u));
-            flightWhite=0;
-        }
-        const WorldViewport viewport{width,height};
-        // Unprojected LCD actors can overlap relocated HUD texels. Finish
-        // both actor layers first. Projected frames have no actor mask.
-        for(int pass=projected3D?1:0;pass<2;++pass) for(int lcd:{1-main,main}) {
-            for(int y=0;y<192;y++) for(int x=0;x<256;x++) {
-                const int kind=mask[lcd][y][x];
-                if(!kind || (kind>=2)!=bool(pass)) continue;
-                int at;
-                if(kind>=2) {
-                    at=viewport.hudIndex(kind,x,y);
-                } else {
-                    const int engine=engineByRow[lcd][y];
-                    const int ax=x+dx[engine],ay=y+dy[engine];
-                    if(unsigned(ax)>=unsigned(width) || unsigned(ay)>=unsigned(height)) continue;
-                    at=ay*width+ax;
-                }
-                pixels[at]=effect_mode ? (lcd*192+y)*256+x : g_fb[g_front][lcd][y*256+x];
-                if(!traceOwners.empty()) traceOwners[at]=4;
-            }
-        }
-        if(pauseHud) viewport.drawZoomHint(pixels,viewportArt().pauseFont);
-        for(const auto& p:openingPixels) {
-            pixels[p.at]=to_rgb32(openingAlpha?blend5(0x003f3f3f,p.color,openingAlpha):p.color);
-            if(!traceOwners.empty()) traceOwners[p.at]=4;
-        }
-    }
+
 };
 static WorldFrame worlds[2];

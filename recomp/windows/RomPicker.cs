@@ -6,6 +6,10 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Windows.Forms;
 
+[assembly: AssemblyVersion("0.9.3.0")]
+[assembly: AssemblyFileVersion("0.9.3.0")]
+[assembly: AssemblyInformationalVersion("0.9.3-beta")]
+
 static class RomPicker {
     static readonly string Home = AppDomain.CurrentDomain.BaseDirectory;
     const string Title = "Sonic Rush Rescreened";

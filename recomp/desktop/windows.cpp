@@ -376,7 +376,7 @@ int android_frontend() {
         auto f=fopen("options.inputs","rb");
         if(!f) return 1;
         unsigned short key;
-        const unsigned cap=(test.id || padProbe)?20000u:(mapProbe || knucklesProbe)?5000u:3000u;
+        const unsigned cap=(test.id || padProbe || keyboardProbe)?20000u:(mapProbe || knucklesProbe)?5000u:3000u;
         while(script.size()<cap && fread(&key,2,1,f)==1) script.push_back(key);
         fclose(f);
         if(script.empty()) return 1;
@@ -463,8 +463,7 @@ int android_frontend() {
     bool ordered=false;
     auto view=std::make_unique<SingleScreen>();
     std::vector<uint32_t> pauseFrame;
-    std::vector<uint32_t> keyboardPipeFrame;
-    desktop::PipeKeyboard keyboardPipe;
+    std::vector<uint32_t> padCursorFrame;
     special_stage::Stylus padStylus;
     unsigned previousScriptKeys=0;
     bool leaving=false;
@@ -657,14 +656,19 @@ int android_frontend() {
         keys=padProbe?buttons(options.stick,0,pad,&padScript[i]):
              menuProbe?script[i]:replay.empty()?buttons(options.stick,keyboardKeys,pad,nullptr):replayInput(i);
         if(keyboardProbe) {
-            constexpr unsigned aliases[]={VK_SPACE,'X',VK_BACK,'P','L','J','I','K','V','Q','A','C'};
+            const unsigned keyboardScript=padProbe ? script[i] : keys;
+            const unsigned controllerKeys=padProbe ? keys : 0;
+            constexpr unsigned aliases[]={VK_SPACE,'X',VK_BACK,'P','D','A','W','S','V','Q','E','C',VK_RIGHT,VK_LSHIFT,'Z'};
             for(unsigned bit=0;bit<std::size(aliases);++bit) {
                 const unsigned mask=1u<<bit;
-                if((previousScriptKeys^keys)&mask)
-                    SendMessageW(window,(keys&mask)?WM_KEYDOWN:WM_KEYUP,aliases[bit],1);
+                if((previousScriptKeys^keyboardScript)&mask)
+                    SendMessageW(window,(keyboardScript&mask)?WM_KEYDOWN:WM_KEYUP,aliases[bit],1);
             }
-            previousScriptKeys=keys;
-            keys=keyboardKeys=keyboard.sample();
+            if((keyboardScript&0x8000) && !(previousScriptKeys&0x8000))
+                SendMessageW(window,WM_KILLFOCUS,0,0);
+            previousScriptKeys=keyboardScript;
+            keyboardKeys=keyboard.sample();
+            keys=keyboardKeys|controllerKeys;
         }
         if(captureBossZoom && (keys&0x8000)) {
             cycleZoom();
@@ -713,27 +717,26 @@ int android_frontend() {
             padStylus.interrupt();
             padInterrupted=false;
         }
-        const unsigned guestKeys=padStylus.guestKeys(phase,keys,pad,keyboardKeys&special_stage::Cancel);
+        const bool liveKeyboard=interactivePointer || keyboardProbe;
+        if(liveKeyboard) {
+            pad.connected=true;
+            pad.buttons=desktop::pipe_buttons(keyboardKeys,pad.buttons);
+        }
+        const unsigned guestKeys=padStylus.guestKeys(phase,keys,pad,false);
         nds_set_key_mask(~guestKeys&4095);
         // Campaign taps already use native DS map coordinates.
         if(!campaign) keys=view->touch(keys);
         if(!(keys&special_stage::Contact)) keys|=touch;
         const bool pointerOwns=(keys&special_stage::Contact) || stylus.holding();
-        const unsigned introKeys=interactivePointer || padProbe?keyboardKeys:keys;
-        if(intro && !pointerOwns && (introKeys&1))
+        // Scripted DS inputs can still advance the intro in legacy replays.
+        if(intro && !pointerOwns && !liveKeyboard && !padProbe && (keys&1))
             keys|=special_stage::touch(128,96);
-        if(!inPipe || pipePaused) keyboardPipe={};
-        else if(interactivePointer || keyboardProbe) {
-            if(pointerOwns) keyboardPipe.visible=false;
-            else keys|=keyboardPipe.touch(keyboardKeys);
-        }
         const bool pointerPriority=options.visible || pointerOwns || (keys&special_stage::Contact);
         const auto touchTarget=phase==Phase::Play && pad.connected && !pointerPriority ?
             special_stage::usa::next_target(sonic_arm9_word,padStylus.targetRequest(pad)) : special_stage::Target{};
         const auto steering=phase==Phase::Play && pad.connected && !pointerPriority ?
             special_stage::usa::steering(sonic_arm9_word,options.pipeStick!=0) : special_stage::Steering{};
         const auto padTouch=padStylus.update(phase,pad,pointerPriority,touchTarget,steering);
-        if(padTouch || padStylus.visible) keyboardPipe.visible=false;
         keys|=padTouch;
         nds_set_touch((keys>>12)&255,(keys>>20)&255,keys&(1<<28));
         constexpr uint64_t period=2130ull*263;
@@ -844,12 +847,12 @@ int android_frontend() {
             menu=true;
             pixels=exitPage.frame.data(); width=exitPage.width; height=exitPage.height;
         }
-        if((padStylus.visible || keyboardPipe.visible) && scene==SonicScene::SpecialStagePlay &&
+        if(padStylus.visible && scene==SonicScene::SpecialStagePlay &&
            height==192 && width>=256 && !stage_pause_active()) {
-            keyboardPipeFrame.assign(pixels,pixels+width*height);
-            special_stage::draw_cursor(keyboardPipeFrame.data(),width,
-                padStylus.visible?padStylus.x:keyboardPipe.x,padStylus.visible?padStylus.y:keyboardPipe.y);
-            pixels=keyboardPipeFrame.data();
+            padCursorFrame.assign(pixels,pixels+width*height);
+            special_stage::draw_cursor(padCursorFrame.data(),width,
+                padStylus.x,padStylus.y);
+            pixels=padCursorFrame.data();
         }
         if(keyboardProbe && menuProbe && i>=1500) {
             const auto player=sonic_arm9_word(guest::usaRev0.playerWork.address);
@@ -921,22 +924,22 @@ int android_frontend() {
             stylus.setView(mode,width,height,w,h,menu);
             if(!mouseProbe && !stylus.holding() && GetCapture()==window) ReleaseCapture();
         }
-        if((mouseProbe || padProbe) && i>=1730) {
+        if((mouseProbe || padProbe || keyboardProbe) && i>=1730) {
             const auto work=sonic_arm9_word(0x0231f5c0);
             const auto player=(work>=0x02000000u && work<=0x023ff000u)?sonic_arm9_word(work+0x18):0;
             const int pipeX=(player>=0x02000000u && player<=0x023ff000u)?int(sonic_arm9_word(player+0x20)):0;
-            if(padProbe || i%10==0 || (keys&(1u<<28)))
+            if(padProbe || keyboardProbe || i%10==0 || (keys&(1u<<28)))
                 fprintf(stderr,"%s frame=%u scene=%d down=%u tx=%u ty=%u player_x=%d",
-                        padProbe?"special-pad":"special-mouse",i,int(scene),(keys>>28)&1u,(keys>>12)&255u,(keys>>20)&255u,pipeX);
-            if(padProbe) {
+                        padProbe || keyboardProbe?"special-pad":"special-mouse",i,int(scene),(keys>>28)&1u,(keys>>12)&255u,(keys>>20)&255u,pipeX);
+            if(padProbe || keyboardProbe) {
                 const int state=(player>=0x02000000u && player<=0x023ff000u)?
                     int(sonic_arm9_word(player+0x228)):-1;
                 const int step=touchTarget.sequence && state==10?int(sonic_arm9_word(player+0x14c)&65535):-1;
                 fprintf(stderr," pause=%d pad=%u width=%d state=%d target=%08x trick=%d",
                         stage_pause_active(),keys&4095u,width,state,touchTarget.id,step);
             }
-            if(padProbe || i%10==0 || (keys&(1u<<28))) fputc('\n',stderr);
-            if(padProbe && inPipe)
+            if(padProbe || keyboardProbe || i%10==0 || (keys&(1u<<28))) fputc('\n',stderr);
+            if((padProbe || keyboardProbe) && inPipe)
                 special_stage::usa::trace_action(sonic_arm9_word,i,player,
                     player>=0x02000000u && player<=0x023ff000u?int(sonic_arm9_word(player+0x228)):-1,
                     pad.buttons,guestKeys,padTouch,touchTarget);

@@ -42,3 +42,4 @@
 !/recomp/shader_src/*.glsl
 !/recomp/shader_src/variants.json
 !/recomp/shader_src/NOTICE.md
+!/recomp/desktop/KEYMAP.md

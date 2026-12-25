@@ -16,7 +16,7 @@ recomp/windows/prepare.py recomp/windows/audit.py recomp/windows/test_builder.py
 recomp/stage_inventory.py recomp/event_rendering.csv recomp/check_object_registry.py
 recomp/check_margins.py recomp/test_cartridge.py recomp/test_animation.py recomp/test_arm_config.py
 recomp/desktop/build.py recomp/desktop/gpu_sdk.py recomp/desktop/metadata.py recomp/desktop/windows.cpp
-recomp/desktop/display.hlsl recomp/desktop/display.hpp recomp/desktop/layout.hpp
+recomp/desktop/KEYMAP.md recomp/desktop/display.hlsl recomp/desktop/display.hpp recomp/desktop/layout.hpp
 recomp/desktop/mouse.hpp recomp/desktop/test_mouse.py
 recomp/desktop/modern.hpp recomp/desktop/options.hpp recomp/desktop/shaders.cpp
 recomp/desktop/sound.hpp recomp/desktop/controller.hpp

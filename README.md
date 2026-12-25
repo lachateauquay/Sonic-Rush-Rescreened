@@ -1,15 +1,20 @@
 ![Sonic Rush Rescreened banner](assets/sonic-rush-rescreened-banner.svg)
 
-# Sonic Rush Rescreened v0.9.3 — Windows PC and Android Beta
+# Sonic Rush Rescreened
 
-**[Download v0.9.3 beta](https://github.com/lachateauquay/Sonic-Rush-Rescreened/releases/tag/v0.9.3-beta)** · [Developer guide](TESTING.md) · [How it works](ARCHITECTURE.md)
+Sonic Rush Rescreened is an unofficial widescreen port of the Nintendo DS game Sonic Rush for Windows PC, Android and Steam Deck, built with static recompilation. It adapts the original dual-screen gameplay to a single screen with a wider view, adjustable zoom and camera framing.
+
+**[Download the v0.9.3 beta](https://github.com/lachateauquay/Sonic-Rush-Rescreened/releases/tag/v0.9.3-beta)** · [All releases](https://github.com/lachateauquay/Sonic-Rush-Rescreened/releases) · [Developer guide](TESTING.md) · [How it works](ARCHITECTURE.md)
+
+## Install the beta
 
 1. Download the file for your device under **Assets**.
    - **Windows 10 or 11 PC (x64)** — Download `SonicRushRescreened-Windows-x64.zip` and choose **Extract All**. Open the **Sonic Rush Rescreened** folder and run `SonicRushRescreened.exe` inside it.
    - **Android 10 or later (ARM64)** — Install `SonicRushRescreened-arm64-v8a.apk` and open **Sonic Rush Rescreened**.
    - **Android 10 or later (32-bit ARM, experimental)** — Install `SonicRushRescreened-armeabi-v7a.apk`. Your device needs OpenGL ES 3.0.
+   - **Steam Deck** — Download `SonicRushRescreened-SteamDeck-x64.tar.gz` and follow **Steam Deck setup** on the v0.9.3 release page.
 2. Choose your own **Sonic Rush (USA) revision 0** ROM. It must be an uncompressed `.nds` file, 64 MiB, with CRC32 `3D630830`. On Android, tap **Choose file** to open the system file picker.
-3. Let the game prepare its artwork on first launch. Later launches reuse your imported ROM. Both apps work offline once you have the download and your ROM.
+3. Let the game prepare its artwork on first launch. Later launches reuse your imported ROM. On Windows and Android, the beta works offline once you have the download and your ROM.
 
 Version 0.9.3 improves Special Stage controller steering and target tracking. It also adds a separate HUD Size setting at 2× gameplay zoom and fixes scenery handoffs in Altitude Limit and Dead Line.
 

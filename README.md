@@ -35,6 +35,4 @@ I wanted to play Sonic Rush on modern hardware with one screen. The original mak
 
 **My work on Rescreened was entirely vibe-coded with AI.** Expanding the camera meant cataloguing close to a thousand distinct object cases and fixing hundreds of bugs. Across 14 acts, I counted 972 combinations of act, object list and type. That includes 328 distinct type IDs across the decoration and event lists. For example, a collapsible platform can stay on screen after it collapses and the original game has stopped drawing it. Making it stay visible without changing when you can land on it is the kind of problem that made AI useful here. The upstream projects deserve credit for their own work.
 
-If you disagree with using AI, feel free to skip this project entirely. I made it for my own enjoyment. I’m sharing it for free so other people can save the time and money I’ve already spent on it.
-
 This is an unofficial fan project, independent of SEGA, Sonic Team, Dimps and Nintendo. The game and its marks belong to their respective owners. Rescreened’s original source is offered under [GPL-3.0-or-later](LICENSE). Separate tools have their own terms.

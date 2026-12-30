@@ -67,3 +67,7 @@
 !/docs/robots.txt
 !/docs/sitemap.xml
 !/docs/media/setup-*.png
+!/docs/blog.css
+!/docs/blog/
+!/docs/blog/static-recompilation-isnt-always-the-answer/
+!/docs/blog/static-recompilation-isnt-always-the-answer/index.html

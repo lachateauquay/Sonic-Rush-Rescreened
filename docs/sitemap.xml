@@ -22,4 +22,9 @@
     <image:image><image:loc>https://rushrescreened.com/media/finish.webp</image:loc></image:image>
     <image:image><image:loc>https://rushrescreened.com/media/options.webp</image:loc></image:image>
   </url>
+  <url>
+    <loc>https://rushrescreened.com/blog/static-recompilation-isnt-always-the-answer/</loc>
+    <image:image><image:loc>https://rushrescreened.com/media/views/z21-169-192-0.webp</image:loc></image:image>
+    <image:image><image:loc>https://rushrescreened.com/media/views/z21-169-384-0.webp</image:loc></image:image>
+  </url>
 </urlset>

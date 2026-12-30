@@ -91,6 +91,11 @@ article p{font-size:16px;margin:0}
 .camera img{width:100%;height:auto;image-rendering:pixelated}
 .camera p{margin-top:18px}
 kbd{display:inline-block;border:1px solid #8494b6;border-bottom-width:3px;border-radius:5px;padding:0 6px;font:bold .85em/1.5 "DM Sans",sans-serif;background:white;color:var(--ink)}
+.directories{display:flex;align-items:center;flex-wrap:wrap;gap:4px 22px;margin-top:18px;font-size:15px}
+.directories a{display:inline-flex;align-items:center;gap:3px;min-height:32px;text-decoration:none}
+.directories a:hover{text-decoration:underline}
+@media(max-width:540px){.directories{display:grid;grid-template-columns:auto auto;justify-content:start;gap:0 14px}.directories span{grid-column:1/-1}.directories a{min-height:44px;font-size:14px}}
+@media(max-width:360px){.directories{grid-template-columns:auto}}
 .band{background:#f2f7ff;border-block:1px solid #cddbf4}
 .split{display:grid;grid-template-columns:32% 60%;justify-content:space-between}
 details{border-bottom:1px solid #becce4}

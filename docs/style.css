@@ -25,9 +25,9 @@ nav a:hover,.heading a:hover{text-decoration:underline}
 .hero:after{background:linear-gradient(120deg, transparent 0 55%,#ffffff75 55% 59%,transparent 59% 60%,#ffffff75 60% 61.5%,transparent 61.5% 88%,#ffffff5e 88% 95%,transparent 95%)}
 .intro{display:grid;grid-template-columns:36% 57%;align-items:center;justify-content:space-between;padding:clamp(54px,5.2vw,86px) 0}
 h1,h2,h3,p,figure{margin:0}
-h1{position:relative;max-width:410px;mix-blend-mode:multiply}
-.logo{display:block;aspect-ratio:534/188;overflow:hidden}
-.logo img{display:block;width:269.66%;transform:translate(-4.4%,-29%)}
+h1{position:relative;max-width:410px}
+.logo{display:block;filter:drop-shadow(0 0 1px white) drop-shadow(0 0 1px white)}
+.logo img{color-scheme:light dark;display:block;width:100%;height:auto}
 .copy>p{margin:22px 0 27px;color:var(--ink);font-size:clamp(18px,1.53vw,21px);line-height:1.48;max-width:38ch;font-weight:550}
 .cta{width:fit-content;gap:11px;color:var(--ink);font-size:20px;font-weight:900;letter-spacing:-.45px;background:var(--yellow);border:2px solid;border-radius:10px;box-shadow:4px 4px var(--ink);padding:13px 23px}
 .cta small{font-weight:750;font-size:14px;letter-spacing:0;padding-left:13px;border-left:1px solid #987d18}

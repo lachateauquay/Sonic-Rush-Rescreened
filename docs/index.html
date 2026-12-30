@@ -28,49 +28,59 @@
 <a href="#main" class="skip">Skip to content</a>
 <header><nav class="wrap" aria-label="Main">
 <a href="#top" class="brand"><img src="media/sonic-rush-rescreened-icon.svg" width="36" height="44" alt="">Rescreened</a>
-<a href="#downloads">Downloads</a><a href="#setup">Setup</a><a href="#faq">FAQ</a>
+<a href="#downloads">Downloads</a><a href="#camera">Camera</a><a href="#faq">FAQ</a>
 <a class="git" href="https://github.com/lachateauquay/Sonic-Rush-Rescreened" aria-label="View source on GitHub"><svg width="21" height="21" aria-hidden="true" class="icon"><use href="#github"/></svg><span>GitHub</span><svg width="16" height="16" aria-hidden="true" class="icon"><use href="#external"/></svg></a>
 </nav></header>
 <main id="main">
 <div class="hero"><div class="wrap intro">
 <div class="copy">
 <h1><span class="sr">Sonic Rush Rescreened</span><span class="logo"><img src="media/sonic-rush-rescreened-banner.svg" alt=""></span></h1>
-<p>An unofficial port of <i>Sonic Rush</i> that brings both Nintendo DS screens together in one widescreen view.</p>
+<p>This unofficial port of <i>Sonic Rush</i> brings the two Nintendo DS screens together in one widescreen view.</p>
 <a class="cta" href="#downloads"><svg width="23" height="23" aria-hidden="true" class="icon"><use href="#download"/></svg> Download <small>v0.9.3 beta</small></a>
 <p class="note">For Windows, Android and Steam Deck</p>
 </div>
 <figure class="viewer" aria-label="Gameplay screenshots" aria-describedby="view-help">
 <span id="view-help" class="sr">Switch between 4:3 and 16:9 to compare the same moment in Rescreened. Use the arrows to change scenes.</span><div class="screen"><img id="scene" width="597" height="336" src="media/desktop-597-120.png" alt="Sonic running down a grassy slope towards a line of rings in Leaf Storm."></div>
-<figcaption><span id="caption" aria-live="polite">Leaf Storm · Act 1</span>
+<figcaption><span id="caption" aria-live="polite">Leaf Storm · Downhill</span>
 <div class="view-switch" hidden><button data-view="43" aria-pressed="false">4:3</button><button data-view="169" aria-pressed="true">16:9</button></div>
 <div class="arrows" hidden><button id="prev" aria-label="Previous screenshot"><svg width="18" height="18" aria-hidden="true" class="icon"><use href="#right"/></svg></button><button id="next" aria-label="Next screenshot"><svg width="18" height="18" aria-hidden="true" class="icon"><use href="#right"/></svg></button></div>
 </figcaption>
 </figure>
 </div></div>
 <section id="downloads" class="wrap">
-<div class="heading"><h2>Downloads</h2><a href="https://github.com/lachateauquay/Sonic-Rush-Rescreened/releases/tag/v0.9.3-beta">Beta release notes <svg width="17" height="17" aria-hidden="true" class="icon"><use href="#external"/></svg></a></div>
-<p>You'll need your own copy of <strong>Sonic Rush (USA, revision 0)</strong> as an uncompressed <code>.nds</code> file.</p>
-<div class="packages">
-<article><h3><svg width="30" height="30" aria-hidden="true" class="icon"><use href="#windows"/></svg>Windows</h3><p>Windows 10 or 11 · x64</p>
-<a class="file" href="https://github.com/lachateauquay/Sonic-Rush-Rescreened/releases/download/v0.9.3-beta/SonicRushRescreened-Windows-x64.zip" aria-label="Download ZIP for Windows, 68.6 MB"><svg width="19" height="19" aria-hidden="true" class="icon"><use href="#download"/></svg>Download ZIP<span>68.6 MB</span></a></article>
-<article><h3><svg width="30" height="30" aria-hidden="true" class="icon"><use href="#android"/></svg>Android</h3><p>Android 10 or later · ARM64</p>
-<a class="file" href="https://github.com/lachateauquay/Sonic-Rush-Rescreened/releases/download/v0.9.3-beta/SonicRushRescreened-arm64-v8a.apk" aria-label="Download APK for Android, 44.4 MB"><svg width="19" height="19" aria-hidden="true" class="icon"><use href="#download"/></svg>Download APK<span>44.4 MB</span></a></article>
-<article><h3><svg width="30" height="30" aria-hidden="true" class="icon"><use href="#deck"/></svg>Steam Deck</h3><p>SteamOS · Desktop Mode</p>
-<a class="file" href="https://github.com/lachateauquay/Sonic-Rush-Rescreened/releases/download/v0.9.3-beta/SonicRushRescreened-SteamDeck-x64.tar.gz" aria-label="Download TAR.GZ for Steam Deck, 75.6 MB"><svg width="19" height="19" aria-hidden="true" class="icon"><use href="#download"/></svg>Download TAR.GZ<span>75.6 MB</span></a></article>
+<div class="heading"><h2>Downloads</h2><a href="https://github.com/lachateauquay/Sonic-Rush-Rescreened/releases/tag/v0.9.3-beta">v0.9.3 beta release notes <svg width="17" height="17" aria-hidden="true" class="icon"><use href="#external"/></svg></a></div>
+<p>You'll need your own copy of <strong>Sonic Rush (USA, revision 0)</strong> as an uncompressed <code>.nds</code> file. Rescreened extracts the artwork the first time you play.</p>
+<div class="packages" id="setup">
+<article>
+<h3><svg width="30" height="30" aria-hidden="true" class="icon"><use href="#windows"/></svg>Windows</h3><p>Windows 10 or 11 · x64</p>
+<span class="size">68.6 MB</span>
+<a class="file" href="https://github.com/lachateauquay/Sonic-Rush-Rescreened/releases/download/v0.9.3-beta/SonicRushRescreened-Windows-x64.zip" aria-label="Download ZIP for Windows, 68.6 MB"><svg width="19" height="19" aria-hidden="true" class="icon"><use href="#download"/></svg>Download ZIP</a>
+<details><summary>Setup<span class="sr"> for Windows</span> <svg width="20" height="20" aria-hidden="true" class="icon"><use href="#plus"/></svg></summary><ol><li>Right-click the ZIP file and choose <b>Extract All</b>.</li><li>Open the extracted folder and run <code>SonicRushRescreened.exe</code>.</li><li>Select your <code>.nds</code> file when prompted.</li></ol></details>
+</article>
+<article>
+<h3><svg width="30" height="30" aria-hidden="true" class="icon"><use href="#android"/></svg>Android</h3><p>Android 10 or later · ARM64</p>
+<span class="size">44.4 MB</span>
+<a class="file" href="https://github.com/lachateauquay/Sonic-Rush-Rescreened/releases/download/v0.9.3-beta/SonicRushRescreened-arm64-v8a.apk" aria-label="Download APK for Android, 44.4 MB"><svg width="19" height="19" aria-hidden="true" class="icon"><use href="#download"/></svg>Download APK</a>
+<details><summary>Setup<span class="sr"> for Android</span> <svg width="20" height="20" aria-hidden="true" class="icon"><use href="#plus"/></svg></summary><ol><li>Open the downloaded APK and follow Android’s installation prompts.</li><li>Open <b>Sonic Rush Rescreened</b>. Tap <b>Choose file</b> and select your <code>.nds</code> file.</li></ol><p>Switching from an older build? <a href="#saves">Back up your save</a> before uninstalling anything.</p></details>
+</article>
+<article>
+<h3><svg width="30" height="30" aria-hidden="true" class="icon"><use href="#deck"/></svg>Steam Deck</h3><p>SteamOS · Desktop Mode</p>
+<span class="size">75.6 MB</span>
+<a class="file" href="https://github.com/lachateauquay/Sonic-Rush-Rescreened/releases/download/v0.9.3-beta/SonicRushRescreened-SteamDeck-x64.tar.gz" aria-label="Download TAR.GZ for Steam Deck, 75.6 MB"><svg width="19" height="19" aria-hidden="true" class="icon"><use href="#download"/></svg>Download TAR.GZ</a>
+<details><summary>Setup<span class="sr"> for Steam Deck</span> <svg width="20" height="20" aria-hidden="true" class="icon"><use href="#plus"/></svg></summary><ol><li>In Desktop Mode, extract the whole archive into your home folder.</li><li>Run <code>Play.sh</code>, choose <b>Execute</b> if asked, and select your <code>.nds</code> file.</li><li>Add <code>Play.sh</code> to Steam as a non-Steam game. Leave forced compatibility off and launch it in Gaming Mode.</li></ol></details>
+</article>
 </div>
 <p class="minor">Using a 32-bit Android device? <a href="https://github.com/lachateauquay/Sonic-Rush-Rescreened/releases/download/v0.9.3-beta/SonicRushRescreened-armeabi-v7a.apk">Download the experimental ARMv7 APK</a> (46.9 MB). Requires OpenGL ES 3.0.</p>
 </section>
-<section id="setup" class="band"><div class="wrap split">
-<div><h2>Getting started</h2><p>On the first launch, Rescreened extracts the artwork from your game file. After that, you can go straight to the game.</p></div>
-<div class="guides">
-<details open><summary>Windows <svg width="20" height="20" aria-hidden="true" class="icon"><use href="#plus"/></svg></summary><ol><li>Right-click the ZIP file and choose <b>Extract All</b>.</li><li>Open the extracted folder and run <code>SonicRushRescreened.exe</code>.</li><li>Select your <code>.nds</code> file when prompted.</li></ol></details>
-<details><summary>Android <svg width="20" height="20" aria-hidden="true" class="icon"><use href="#plus"/></svg></summary><ol><li>Open the downloaded APK and follow Android’s installation prompts.</li><li>Open <b>Sonic Rush Rescreened</b>. Tap <b>Choose file</b> and select your <code>.nds</code> file.</li></ol><p>Switching from an older build? <a href="#saves">Back up your save</a> before uninstalling anything.</p></details>
-<details><summary>Steam Deck <svg width="20" height="20" aria-hidden="true" class="icon"><use href="#plus"/></svg></summary><ol><li>In Desktop Mode, extract the whole archive into your home folder.</li><li>Run <code>Play.sh</code>, choose <b>Execute</b> if asked, and select your <code>.nds</code> file.</li><li>Add <code>Play.sh</code> to Steam as a non-Steam game. Leave forced compatibility off and launch it in Gaming Mode.</li></ol></details>
-</div></div></section>
+<section id="camera" class="band"><div class="wrap camera">
+<div><h2>Camera zoom</h2>
+<p>Want to see more of the loop ahead? Pause during a regular act and click the right stick <kbd>R3</kbd> to cycle through the zoom levels.</p>
+<p>You can also change the zoom in <b>Options</b>. At 2×, you can adjust <b>HUD Size</b> separately if the ring counter or timer looks too small.</p></div>
+<img src="media/DSGrid169.png" width="1280" height="720" loading="lazy" alt="Sonic approaching a loop in Leaf Storm. The entire loop fits on screen.">
+</div></section>
 <section class="wrap split" id="faq"><div><h2>FAQ</h2><p>Found a problem? <a href="https://github.com/lachateauquay/Sonic-Rush-Rescreened/issues">Report it on GitHub</a> with your device, stage and the steps that led up to it.</p></div>
 <div class="guides">
 <details><summary>Why won’t my game file load? <svg width="20" height="20" aria-hidden="true" class="icon"><use href="#plus"/></svg></summary><p>This beta accepts the unmodified US revision 0 cartridge dump. If your file is inside a ZIP, extract it first. The <code>.nds</code> file should be 64 MiB (67,108,864 bytes) with CRC32 <code>3D630830</code>.</p></details>
-<details><summary>Can I change how much of the stage I see? <svg width="20" height="20" aria-hidden="true" class="icon"><use href="#plus"/></svg></summary><p>Yes. Change the zoom in Options, or pause during a regular act and press the right stick (R3) to cycle through the settings. At 2× zoom you can adjust HUD Size separately.</p></details>
 <details><summary>How do I play Special Stages with a controller? <svg width="20" height="20" aria-hidden="true" class="icon"><use href="#plus"/></svg></summary><p>Press A to start. Use the D-pad or left stick to steer. Press A or B once per target. The <a href="https://github.com/lachateauquay/Sonic-Rush-Rescreened/releases/tag/v0.9.3-beta">controller guide in the release notes</a> covers jumps and stick settings.</p></details>
 <details id="saves"><summary>How do I back up my save? <svg width="20" height="20" aria-hidden="true" class="icon"><use href="#plus"/></svg></summary><p>On Windows, copy <code>rush.sav</code> from the folder with the game executable. On Android, open Files, choose Sonic Rush Rescreened in the side menu and copy <code>rush.sav</code> to Downloads. Uninstalling the app erases its private files.</p><p>On Steam Deck, see <code>README.txt</code> in the extracted folder for save locations.</p></details>
 <details><summary>Why does the game slow down on my device? <svg width="20" height="20" aria-hidden="true" class="icon"><use href="#plus"/></svg></summary><p>The beta uses the CPU to draw much of what you see. A wider view means more objects to draw. If you notice slowdowns, try a smaller zoom setting and include your device model and zoom level in any bug report.</p></details>

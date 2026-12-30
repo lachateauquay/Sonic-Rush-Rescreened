@@ -1,7 +1,7 @@
 const frames = [
-  ['Leaf Storm · Act 1', 'desktop-448-120', 'desktop-597-120', 'Sonic runs downhill towards a line of rings in Leaf Storm.'],
+  ['Leaf Storm · Downhill', 'desktop-448-120', 'desktop-597-120', 'Sonic runs downhill towards a line of rings in Leaf Storm.'],
   ['Water Palace · Act 1', 'Story-water-act1-43', 'Story-water-act1-169', 'Sonic stands between the white columns of Water Palace.'],
-  ['Leaf Storm · Act 1', 'desktop-448-900', 'desktop-597-900', 'Sonic hangs from a vine beside a spring in Leaf Storm.']
+  ['Leaf Storm · Vine swing', 'desktop-448-900', 'desktop-597-900', 'Sonic hangs from a vine beside a spring in Leaf Storm.']
 ]
 let slide = 0
 let wide = true

@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="803 0 480 480" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">Sonic Rush Rescreened</title>
+  <defs>
+    <linearGradient id="blue" x1="96%" y1="5%" x2="9%" y2="100%">
+      <stop stop-color="#0a359b" />
+      <stop offset=".55" stop-color="#1685df" />
+      <stop offset="1" stop-color="#69e2fa" />
+    </linearGradient>
+    <linearGradient id="pink" x1="91%" y1="7%" x2="14%" y2="100%">
+      <stop stop-color="#f061dc" />
+      <stop offset=".52" stop-color="#ba29d3" />
+      <stop offset="1" stop-color="#711ba2" />
+    </linearGradient>
+    <pattern id="pixels" width="8" height="8" patternUnits="userSpaceOnUse">
+      <rect x="2" y="2" width="1" height="1" fill="#fff" fill-opacity=".39" />
+    </pattern>
+    <path id="upper" d="M934 48H1152Q1171 48 1171 67V148C1171 181 1177 205 1177 228Q1177 240 1165 240H921Q909 240 909 228C909 205 915 181 915 148V67Q915 48 934 48Z" />
+    <path id="lower" d="M921 240H1165Q1177 240 1177 252C1177 275 1171 299 1171 332V413Q1171 432 1152 432H934Q915 432 915 413V332C915 299 909 275 909 252Q909 240 921 240Z" />
+    <path id="upper-glass" d="M934 62H1152Q1157 62 1157 67V148C1157 183 1163 209 1163 234Q1163 240 1157 240H929Q923 226 923 222C923 209 929 183 929 148V67Q929 62 934 62Z" />
+    <path id="lower-glass" d="M929 240H1157Q1163 240 1163 246C1163 271 1157 297 1157 332V413Q1157 418 1152 418H934Q929 418 929 413V332C929 297 923 271 923 246Q923 240 929 240Z" />
+    <linearGradient id="merge" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="205" y2="275">
+      <stop stop-color="#3972ce" stop-opacity="0" />
+      <stop offset=".5" stop-color="#7658d9" />
+      <stop offset="1" stop-color="#a943c9" stop-opacity="0" />
+    </linearGradient>
+    <linearGradient id="flow" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="90" y2="390">
+      <stop stop-color="#6ee7ff" />
+      <stop offset=".47" stop-color="#9aeaff" />
+      <stop offset=".55" stop-color="#e6caff" />
+      <stop offset="1" stop-color="#ff84e6" />
+    </linearGradient>
+    <linearGradient id="join" gradientUnits="userSpaceOnUse" x1="915" x2="1171" y1="0" y2="0">
+      <stop stop-color="#d4daf6" stop-opacity=".7" />
+      <stop offset=".32" stop-color="#d4daf6" stop-opacity="0" />
+      <stop offset=".68" stop-color="#d4daf6" stop-opacity="0" />
+      <stop offset="1" stop-color="#d4daf6" stop-opacity=".7" />
+    </linearGradient>
+    <clipPath id="joined-glass">
+      <use xlink:href="#upper-glass" />
+      <use xlink:href="#lower-glass" />
+    </clipPath>
+  </defs>
+  <g fill="#142966" opacity=".14" transform="translate(7 9)">
+    <use xlink:href="#upper" />
+    <use xlink:href="#lower" />
+  </g>
+  <g fill="#102667" stroke="#0b1444" stroke-width="4">
+    <use xlink:href="#upper" />
+    <use xlink:href="#lower" />
+  </g>
+  <g fill="none" stroke="#f0f6ff" stroke-width="1.5" opacity=".55">
+    <path d="M922 145V67Q922 55 934 55H1152Q1164 55 1164 67M1164 335V413Q1164 425 1152 425H934Q922 425 922 413" />
+  </g>
+  <use xlink:href="#upper-glass" fill="url(#blue)" />
+  <use xlink:href="#lower-glass" fill="url(#pink)" />
+  <g clip-path="url(#joined-glass)">
+    <rect x="920" y="205" width="246" height="70" fill="url(#merge)" />
+    <rect x="920" y="60" width="246" height="360" fill="url(#pixels)" />
+    <path d="M909 96C1005 108 1065 147 1043 240C1021 333 1081 372 1177 384" fill="none" stroke="url(#flow)" stroke-width="29" />
+    <path d="M909 89C1008 101 1072 148 1050 240C1028 332 1078 365 1177 377" fill="none" stroke="#f4faff" stroke-opacity=".8" stroke-width="5" />
+    <path d="M1073 63V110M1087 63V104M1117 63V87M962 373V418M977 381V418M1010 394V418" stroke="#ededff" stroke-width="2" opacity=".47" />
+  </g>
+  <path d="M915 240H1171" stroke="url(#join)" stroke-width="1.5" />
+</svg>

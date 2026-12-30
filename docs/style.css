@@ -34,6 +34,9 @@ h1{position:relative;max-width:410px;mix-blend-mode:multiply}
 .cta:hover{background:#ffe870;transform:translateY(-2px)}
 .cta:active,.file:active{box-shadow:none;transform:translate(2px,2px)}
 .copy>.note{font-size:14px;font-weight:650;margin:15px 0 0;color:#32496a}
+.note a{color:inherit;text-decoration-color:#8aa5be}
+.note a:hover{color:var(--blue)}
+article[id]{scroll-margin-top:16px}
 .viewer{background:var(--ink);color:white;border:6px solid var(--ink);border-radius:17px;box-shadow:7px 8px 0 #2475de;position:relative}
 .viewer:before{content:"";position:absolute;z-index:-1;width:42%;height:35%;right:-9%;top:-8%;background:repeating-conic-gradient(#3983dc52 0 25%,transparent 0 50%) 0/36px 36px;transform:skewX(-12deg)}
 .screen{background:#060e2b;aspect-ratio:16/9;overflow:hidden;border-radius:11px}

@@ -56,12 +56,14 @@ if (document.fullscreenEnabled) {
   })
 }
 
-function openSaveGuide() {
-  if (location.hash === '#saves') document.querySelector('#saves').open = true
+function openGuide(hash) {
+  const target = document.getElementById(hash.slice(1))
+  const guide = target?.matches('article') ? target.querySelector('details') : target
+  if (guide?.matches('details')) guide.open = true
 }
-window.addEventListener('hashchange', openSaveGuide)
-openSaveGuide()
 
-document.querySelector('a[href="#saves"]').addEventListener('click', () => {
-  document.querySelector('#saves').open = true
+window.addEventListener('hashchange', () => openGuide(location.hash))
+document.querySelectorAll('a[href^="#"]').forEach(link => {
+  link.addEventListener('click', () => openGuide(link.hash))
 })
+openGuide(location.hash)

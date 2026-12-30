@@ -1,30 +1,61 @@
-const frames = [
-  ['Leaf Storm · Downhill', 'desktop-448-120', 'desktop-597-120', 'Sonic runs downhill towards a line of rings in Leaf Storm.'],
-  ['Water Palace · Act 1', 'Story-water-act1-43', 'Story-water-act1-169', 'Sonic stands between the white columns of Water Palace.'],
-  ['Leaf Storm · Vine swing', 'desktop-448-900', 'desktop-597-900', 'Sonic hangs from a vine beside a spring in Leaf Storm.']
+const viewer = document.querySelector('.viewer')
+const screenImage = viewer.querySelector('#scene')
+const caption = viewer.querySelector('#caption')
+const controls = viewer.querySelector('.selectors')
+const selectors = [...controls.querySelectorAll('select')]
+const expand = viewer.querySelector('#expand-view')
+const tip = viewer.querySelector('.camera-tip')
+const cameraTips = [
+  'Adaptive eases the camera between the two DS screens.',
+  'DS follows the original screen switch more closely.',
+  'Center keeps Sonic near the middle of the view.'
 ]
-let slide = 0
-let wide = true
-const image = document.querySelector('#scene')
-const switches = document.querySelectorAll('[data-view]')
-function show() {
-  const [title, narrowFile, wideFile, description] = frames[slide]
-  image.src = 'media/' + (wide ? wideFile : narrowFile) + '.png'
-  image.alt = description
-  document.querySelector('#caption').textContent = title
-  switches.forEach(button => button.setAttribute('aria-pressed', String((button.dataset.view === '169') === wide)))
+const descriptions = {
+  z11: 'Sonic running downhill towards a line of rings.',
+  z21: 'Sonic jumping towards rings above a spring.',
+  z31: 'Sonic running through sandstone ruins.',
+  z41: 'Sonic at the top of a slope above the fairground.',
+  z51: 'Sonic running through a steel corridor.',
+  z61: 'Sonic grinding along a rail above the clouds.',
+  z71: 'Sonic on a space station with the planet in the background.'
 }
-function move(step) {
-  slide = (slide + step + frames.length) % frames.length
-  show()
+
+function showPreview() {
+  const [stage, aspect, zoom, camera] = selectors.map(select => select.value)
+  const key = [stage, aspect, zoom].join('-')
+  const frame = captures[key][camera]
+  const [name, ratio, scale, mode] = selectors.map(select => select.selectedOptions[0].text)
+  const same = captures[key][0] === captures[key][1]
+  tip.textContent = zoom === '192'
+    ? 'At 1×, the three cameras line up here. Try a higher zoom.'
+    : same && camera !== '2'
+      ? 'Adaptive and DS match here. Switch to Center to compare.'
+      : cameraTips[camera]
+  tip.hidden = false
+  screenImage.alt = name + ', Act 1. ' + descriptions[stage]
+  screenImage.src = 'media/views/' + key + '-' + frame + '.webp'
+  caption.textContent = [name + ' Act 1', ratio, scale, mode].join(', ') + '. ' + tip.textContent
 }
-document.querySelector('#prev').onclick = () => move(-1)
-document.querySelector('#next').onclick = () => move(1)
-switches.forEach(button => button.onclick = () => {
-  wide = button.dataset.view === '169'
-  show()
+
+if (typeof captures !== 'undefined') {
+  controls.hidden = false
+  caption.className = 'sr'
+  controls.addEventListener('change', showPreview)
+  window.addEventListener('pageshow', showPreview)
+  showPreview()
+}
+screenImage.addEventListener('error', () => {
+  caption.textContent = 'Could not load this preview. Try another setting.'
 })
-document.querySelectorAll('figcaption [hidden]').forEach(node => node.hidden = false)
+if (document.fullscreenEnabled) {
+  expand.hidden = false
+  expand.onclick = () => document.fullscreenElement ? document.exitFullscreen() : viewer.requestFullscreen()
+  viewer.addEventListener('fullscreenchange', () => {
+    expand.title = document.fullscreenElement ? 'Exit fullscreen' : 'Fullscreen preview'
+    expand.setAttribute('aria-label', expand.title)
+  })
+}
+
 function openSaveGuide() {
   if (location.hash === '#saves') document.querySelector('#saves').open = true
 }

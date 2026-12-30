@@ -51,14 +51,11 @@
 !/docs/index.html
 !/docs/site.js
 !/docs/style.css
-!/docs/media/desktop-448-120.png
-!/docs/media/desktop-448-900.png
-!/docs/media/desktop-597-120.png
-!/docs/media/desktop-597-900.png
 !/docs/media/dm-sans.woff2
 !/docs/media/DSGrid169.png
 !/docs/media/OFL.txt
 !/docs/media/sonic-rush-rescreened-banner.svg
 !/docs/media/sonic-rush-rescreened-icon.svg
-!/docs/media/Story-water-act1-169.png
-!/docs/media/Story-water-act1-43.png
+!/docs/captures.js
+!/docs/media/views/
+!/docs/media/views/*.webp

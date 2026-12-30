@@ -24,6 +24,14 @@
 @media(max-width:665px){nav:not(.story-nav){grid-template-columns:repeat(4,auto);justify-content:space-between;column-gap:4px}nav a[href="#faq"]{grid-column:4}.entry .compare{grid-template-columns:1fr;gap:20px}.story-nav{gap:8px;padding-top:0}.story-nav .brand{font-size:17px}}
 @media(max-width:375px){nav:not(.story-nav) a:not(.brand){font-size:13px}.story-nav .brand img{display:none}}
 .entry h1{width:auto;max-width:700px}
-@media print{header,.entry .footnote{display:none}.entry{width:100%;padding:0;font-size:12pt;line-height:1.44}.entry h1{font-size:29pt;mix-blend-mode:normal}.entry h2{font-size:19pt;break-after:avoid}.entry .compare,.counts,.entry p{break-inside:avoid}.entry h2:first-of-type,.entry h2:nth-of-type(3){break-before:page;margin-top:0}.entry .compare{margin:15px 0}}
-@media print{.entry h2:nth-of-type(4){break-before:page;margin-top:0}}
-@media print{.entry>*,.story-head{max-width:100%}.entry p{margin-top:.75em}.entry h2{margin-top:1em}.entry h2:first-of-type,.entry h2:nth-of-type(3),.entry h2:nth-of-type(4){margin-top:0}.entry{font-size:11.75pt;line-height:1.4}}
+@media print{
+  header,.entry .footnote{display:none}
+  .entry{width:100%;padding:0;font:11pt/1.34 "DM Sans",system-ui,sans-serif}
+  .entry>*{max-width:100%}
+  .entry h1{font-size:28pt;margin-top:0}
+  .entry .byline{margin-bottom:16px}
+  .entry h2{font-size:18pt;margin-top:1em;break-after:avoid}
+  .entry p{margin-top:.65em}
+  .entry .compare,.counts,.entry p{break-inside:avoid}
+  .entry .compare{margin:15px 0;grid-template-columns:1fr 1fr}
+}

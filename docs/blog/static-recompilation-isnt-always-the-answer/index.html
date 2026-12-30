@@ -6,12 +6,12 @@
 <meta name="robots" content="max-image-preview:large">
 <title>Static recompilation isn’t always the answer | Sonic Rush Rescreened</title>
 <link rel="canonical" href="https://rushrescreened.com/blog/static-recompilation-isnt-always-the-answer/">
-<meta name="description" content="Why Sonic Rush Rescreened is moving to melonDS, what makes the DS tricky to recompile and how the new renderer performs on the Retroid Pocket Classic.">
+<meta name="description" content="Why I’m using melonDS for the next version of Sonic Rush Rescreened and how the Retroid Pocket Classic spent 17 ms drawing scenery nobody could see.">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="Sonic Rush Rescreened">
 <meta property="og:title" content="Static recompilation isn’t always the answer">
 <meta property="og:url" content="https://rushrescreened.com/blog/static-recompilation-isnt-always-the-answer/">
-<meta property="og:description" content="Why Sonic Rush Rescreened is moving to melonDS, what makes the DS tricky to recompile and how the new renderer performs on the Retroid Pocket Classic.">
+<meta property="og:description" content="Why I’m using melonDS for the next version of Sonic Rush Rescreened and how the Retroid Pocket Classic spent 17 ms drawing scenery nobody could see.">
 <meta property="og:image" content="https://rushrescreened.com/media/views/z21-169-384-0.webp">
 <meta property="og:image:alt" content="Sonic jumping over a spring in Water Palace at 2× zoom.">
 <meta name="twitter:card" content="summary_large_image">
@@ -20,7 +20,7 @@
   "@context": "https://schema.org",
   "@type": "BlogPosting",
   "headline": "Static recompilation isn’t always the answer",
-  "description": "Why Sonic Rush Rescreened is moving to melonDS, what makes the DS tricky to recompile and how the new renderer performs on the Retroid Pocket Classic.",
+  "description": "Why I’m using melonDS for the next version of Sonic Rush Rescreened and how the Retroid Pocket Classic spent 17 ms drawing scenery nobody could see.",
   "url": "https://rushrescreened.com/blog/static-recompilation-isnt-always-the-answer/",
   "mainEntityOfPage": "https://rushrescreened.com/blog/static-recompilation-isnt-always-the-answer/",
   "datePublished": "2026-12-30",
@@ -49,43 +49,36 @@
 <main class="entry">
 <h1>Static recompilation isn’t always the answer</h1>
 <p class="byline">laChateauQuay &nbsp; · &nbsp; <time datetime="2026-12-30">30 December 2026</time></p>
-<p>I started Rescreened because I wanted to play Sonic Rush on my handheld without having to squint at two tiny screens. Thanks to everyone who’s given it a go and left a comment on <a href="https://www.reddit.com/r/recomps/comments/1yrifzz/sonic_rush_rescreened_single_screen_ds/">Reddit</a>, YouTube and <a href="https://github.com/lachateauquay/Sonic-Rush-Rescreened/issues">GitHub Issues</a>.</p>
-<p>As of this morning, GitHub counted <strong>1,986 downloads</strong> across the first four releases. Almost two thirds of those were on Android.</p>
+<p>I made Rescreened so I could play Sonic Rush on my handheld without squinting at two tiny screens. <a href="https://github.com/lachateauquay/Sonic-Rush-Rescreened/issues/9">GitHub issue #9</a> was a request to put the second screen back.</p>
+<p>Then came <a href="https://github.com/lachateauquay/Sonic-Rush-Rescreened/issues/10">#10</a>, from someone playing on a Helio G85. “It runs better when emulated.”</p>
+<p>I’m building the next version of Rescreened around the DS emulator <a href="https://github.com/melonDS-emu/melonDS">melonDS</a>. Funnily enough, that makes #9 a lot more doable as well.</p>
+<p>Thanks to everyone who’s given Rescreened a go and commented on <a href="https://www.reddit.com/r/recomps/comments/1yrifzz/sonic_rush_rescreened_single_screen_ds/">Reddit</a>, YouTube and <a href="https://github.com/lachateauquay/Sonic-Rush-Rescreened/issues">GitHub</a>. As of this morning the first four releases had <a href="https://github.com/lachateauquay/Sonic-Rush-Rescreened/releases">1,986 downloads</a> between them. If you grabbed all four, you’re in there four times.</p>
 <dl class="counts"><div><dt>Android</dt><dd>1,302</dd></div><div><dt>Windows</dt><dd>594</dd></div><div><dt>Steam Deck</dt><dd>90</dd></div></dl>
-<p>Those are <a href="https://github.com/lachateauquay/Sonic-Rush-Rescreened/releases">file downloads</a>, so if you’ve grabbed every update, you’re in there a few times. Thank you also to <a href="https://underported.com/stories/sonic-rush-rescreened-pc-android/">Underported</a> and <a href="https://gamerbrowser.com/story/sonic-rush-rescreened-widescreen-pc-android-steam-deck">GamerBrowser</a> for covering the port.</p>
-<p>The performance complaints were fair. You can have a perfectly good time playing through the first couple of acts and then get to a boss and hear the audio start breaking up. It happens in the Special Stages and some of the later acts too.</p>
-<p>So, a slightly odd update from someone who’s just released a static recompilation of Sonic Rush. I’m moving the game over to <a href="https://github.com/melonDS-emu/melonDS">melonDS</a>.</p>
-<h2>What happens when you zoom out?</h2>
-<p>Have a look at the spring in the bottom left of the second picture. At 1× you can’t see it at all. At 2× it’s still in view, along with the whole arc of rings ahead.</p>
+<p>Thanks also to <a href="https://underported.com/stories/sonic-rush-rescreened-pc-android/">Underported</a> and <a href="https://gamerbrowser.com/story/sonic-rush-rescreened-widescreen-pc-android-steam-deck">GamerBrowser</a> for covering the port.</p>
+<h2>The spring in Water Palace</h2>
 <div class="compare">
-<figure><img src="/media/views/z21-169-192-0.webp" width="340" height="192" alt="Sonic in midair in Water Palace with the rightmost rings cut off by the edge of the view."><figcaption>Water Palace at 1× zoom</figcaption></figure>
+<figure><img src="/media/views/z21-169-192-0.webp" width="341" height="192" alt="Sonic in midair in Water Palace with the rightmost rings cut off by the edge of the view."><figcaption>Water Palace at 1× zoom</figcaption></figure>
 <figure><img src="/media/views/z21-169-384-0.webp" width="683" height="384" alt="The same jump with the red spring below Sonic and the full group of rings ahead."><figcaption>The same frame at 2× zoom</figcaption></figure>
 </div>
-<p>As far as Rush is concerned, that spring is already off screen. It’s quite reasonable for the game to stop drawing it. Trouble is, you can still see it on your handheld. It’s a bit more alarming when the thing that disappears is a platform you’re about to land on.</p>
-<p>Getting all of that to work in the public beta meant going through hundreds of objects and figuring out how the game handles each one. A lot of the time I was fixing a problem in one stage, then finding a slightly different version of it a few stages later.</p>
-<h2>The DS is a weird little machine</h2>
-<p>The obvious question is why I’d go to all the trouble of getting Rush running natively, only to put an emulator in it.</p>
-<p>Static recompilation lets me translate much of the game’s code ahead of time so your PC or phone can run it directly. The awkward part is that the code still thinks it’s running on a DS.</p>
-<p>For a start, the <a href="https://www.copetti.org/writings/consoles/nintendo-ds/">DS has two CPUs</a>. The ARM9 runs most of the game, while the slower ARM7 handles things like talking to the sound hardware and reading the touchscreen. The two run at different speeds and pass messages back and forth. Even on an ARM phone, I still have to make sure that when one processor checks for a reply, the other has had the right amount of time to send it.</p>
-<h2>How does that compare with Sonic Unleashed?</h2>
-<p>One thing I find particularly neat about <a href="https://github.com/hedge-dev/UnleashedRecomp">Sonic Unleashed Recompiled</a> is that the team could take the little programs that ran on the Xbox 360’s GPU, called shaders, and translate those too. The Xbox 360 and a modern PC have enough in common there for the team to reuse the game’s own graphics code.</p>
-<p>Rush draws a lot of its scenery by telling the DS which tiles to use, where to put them and how far to scroll each layer. It can change those settings partway down the screen. There’s no shader in the ROM I can pull out and hand to your GPU to do that. In the beta, a lot of that work ends up on the CPU. You could make the code that launches Sonic off the spring twice as fast and still spend just as long drawing Water Palace.</p>
-<p>That’s why I’ve gone with melonDS. It already keeps the two processors in sync and tracks what the graphics hardware is doing as each screen is drawn. On supported devices it also translates code as you play, then keeps the result handy for the next time the game needs it. That’s just-in-time recompilation, or JIT.</p>
-<p>I still have to figure out what to draw beyond the edges of the DS screens, where the HUD goes and how to follow Sonic from one screen to the other without him appearing to jump backwards. I’m happy to leave the job of reproducing the DS itself to people who’ve spent years doing it.</p>
-<p>It also means I need a lot less decompiled Rush code. That’ll make it easier to take the camera, controls and rendering work over to Rush Adventure and Sonic Colors on DS later on.</p>
-<h2>How’s it running?</h2>
-<p>I added a Retroid Pocket Classic to the test pile after the first round of performance complaints. I wanted something with a lower-end processor that I could reliably get the game to chug on.</p>
-<p>Sure enough, the closer I got to the end of the first Special Stage, the slower it got. At that point the CPU was spending most of its time drawing extra scenery for a view we weren’t even displaying. By the time it finished a frame, the audio had often run out of samples to play.</p>
-<p>We made the renderer wait to see whether it actually needed that scenery. Replaying the same inputs over 900 frames near the end of the course on the Classic gave us <strong>about 60 fps, up from 38</strong>. Both runs were on melonDS builds. That gives you an idea of how much time we were wasting drawing things you couldn’t see.</p>
-<p>Bosses still slow down on the Classic. I’ve also got 552 regression cases from the beta to work through. Some are very specific. Does a vine you’ve just swung off suddenly reappear if you walk back a few steps? What happens if you pause?</p>
-<p>The new code’s running on a Steam Deck, a Pixel 6 and a Pixel 8 Pro as well. The Pixels give me two Mali GPUs to test on, which should help with devices that use similar GPUs, including a number of MediaTek Helio phones. I’m still experimenting with GPU rendering and higher-resolution 3D.</p>
-<p>That’s why the next build is taking a while. I don’t have a date for it yet. I want you to be able to take the camera setting you like through a whole act, the boss and the cutscenes without having to turn it down halfway through.</p>
+<p>See the spring at the bottom left at 2×? Rush can stop drawing it while you’re still looking at it. As far as the game’s concerned, it’s off screen.</p>
+<p>Moving platforms are more fun. I want to see one coming, but I’d rather it didn’t leave without me just because I zoomed out. I went through hundreds of objects getting this sort of thing to work.</p>
+<p>The beta uses static recompilation to translate much of the game code ahead of time. Your PC or phone can then run it directly. I could make the bit that launches Sonic off that spring twice as fast and still spend just as long drawing Water Palace.</p>
+<p>The team behind <a href="https://github.com/hedge-dev/UnleashedRecomp">Sonic Unleashed Recompiled</a> could translate the Xbox 360’s shaders to run on a modern GPU. Rush has no shaders to translate. The DS has dedicated hardware for drawing tiles and sprites, and Rush can change how far a background scrolls partway down the screen. In Rescreened your CPU has to do a lot of that work.</p>
+<p>You’ve also got <a href="https://www.copetti.org/writings/consoles/nintendo-ds/">two ARM processors</a> running at different speeds. The ARM9 runs most of the game while the ARM7 handles things like sound and touch input. Even on an ARM phone you still have to keep the two in sync.</p>
+<p>How much of a DS emulator was I going to write with melonDS sitting right there?</p>
+<p>melonDS already handles the hardware and can recompile code as you play. I still have to get the camera to follow Sonic from one screen to the other without him suddenly jumping backwards.</p>
+<p>I need far less decompiled Rush code now, which should make it easier to bring the camera, controls and widescreen rendering over to Rush Adventure and Sonic Colors on DS. I’d like to finish Rush first.</p>
+<h2>Testing on the Retroid Pocket Classic</h2>
+<p>I added the Classic to the test pile after the first few <a href="https://github.com/lachateauquay/Sonic-Rush-Rescreened/issues/7">performance complaints</a>. Even the new build was chugging by the end of the first Special Stage. The audio kept cutting out.</p>
+<p>At 60 fps I’ve got 16.7 ms per frame. Towards the end of the course the CPU was spending an average of 17.4 ms just drawing the scenery on either side of the DS screen. None of it was visible on the Classic.</p>
+<p>We put off drawing that scenery until we knew whether we needed it. Replaying the same 900 frames took us from <strong>38 to 60 fps</strong>. Both runs were on melonDS builds.</p>
+<p>Bosses still slow down on the Classic. I’m also testing on a Steam Deck and two phones with Mali GPUs, a Pixel 6 and a Pixel 8 Pro. GPU rendering and higher-res 3D are still experimental.</p>
+<p>I don’t have a release date yet. I’ve got 552 regression cases from the beta to check, a few just for the vines. At one point a vine would reappear the moment Sonic let go of it. Pause the game and it’d change appearance again.</p>
+<p>If the beta slows down for you, please <a href="https://github.com/lachateauquay/Sonic-Rush-Rescreened/issues">post a clip</a> with your device, act and zoom setting. Leave the timer visible so I can find the same spot.</p>
 <h2>No Discord. I dislike Discord.</h2>
-<p>If you’re trying to figure out why the game crashes on your phone, the last thing you want to find is a six-month-old post saying “we fixed this in the Discord.” I’d rather you could search for the problem, read what happened and see which version fixed it.</p>
-<p>I also think running a Discord server can make the developer the star of the show. I’d like the attention to stay on Rescreened. Running a community well takes time, and I’d rather spend my evenings working on the port.</p>
-<p>If you want to talk about Rescreened, go ahead and start a thread on Reddit, post on your favourite forum or share a clip wherever you like. You don’t have to wait for me to post it first. I promise I won’t be mad if you get all the upvotes and likes.</p>
-<p><strong>I’ll never gate anything behind Discord.</strong> You won’t need to join a server to get a build, read the setup guide, follow development or report a bug. I’ll post updates here and keep the <a href="https://github.com/lachateauquay/Sonic-Rush-Rescreened">source code</a>, <a href="https://github.com/lachateauquay/Sonic-Rush-Rescreened/releases">releases</a> and <a href="https://github.com/lachateauquay/Sonic-Rush-Rescreened/issues">issue tracker</a> on GitHub.</p>
-<p>If you hit a slowdown in the beta, the most useful thing you can send me is <a href="https://github.com/lachateauquay/Sonic-Rush-Rescreened/issues">a short clip</a> with your device, the act and your zoom setting. Even a stage timer in the corner helps me find the same spot. Thanks again for playing.</p>
+<p>I hate looking up a problem, finding someone who had the exact same issue six months ago and reading “we fixed it in the Discord”.</p>
+<p>Running a server also tends to make the dev the star of the show. I’d rather spend that time working on Rush. <strong>I’ll never gate anything behind Discord.</strong> The <a href="https://github.com/lachateauquay/Sonic-Rush-Rescreened">code</a>, <a href="https://github.com/lachateauquay/Sonic-Rush-Rescreened/releases">builds</a> and <a href="https://github.com/lachateauquay/Sonic-Rush-Rescreened/issues">issues</a> will stay on GitHub and I’ll post updates here.</p>
+<p>By all means start your own thread on Reddit or your favourite forum. You don’t have to wait for me to post first. I won’t be mad if you get all the upvotes and likes.</p>
 <p class="footnote"><a href="/#dev-blog">← Back to the dev blog</a></p>
 </main>
 </body></html>

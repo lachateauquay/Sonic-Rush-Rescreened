@@ -60,3 +60,7 @@
 !/docs/media/views/
 !/docs/media/views/*.webp
 !/docs/media/*.webp
+!/docs/media/recompa.svg
+!/docs/media/recomp-party.svg
+!/docs/media/quiver.png
+!/docs/media/decomp-buddy.png

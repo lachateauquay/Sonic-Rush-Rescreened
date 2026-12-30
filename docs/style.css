@@ -151,3 +151,16 @@ article p{grid-column:1/-1;padding-left:0}
 }
 @media(max-width:375px){.file{padding:0 7px}}
 @media(forced-colors:active){.logo{display:none}h1 .sr{position:static;clip-path:none}select{appearance:auto}.selectors label:after{display:none}}
+.chooser:not([hidden]){display:flex;flex-wrap:wrap;gap:0 25px;margin:18px 0 10px;border-bottom:1px solid #becce4}
+.chooser button{min-height:46px;padding:0 1px;font-weight:750;border-bottom:3px solid transparent}
+.chooser button:hover,.chooser [aria-pressed=true]{color:var(--blue);border-color:currentColor}
+.chooser:not([hidden])~.pair h3{display:none}
+.pair p{max-width:74ch}
+.pair>div{display:grid;grid-template-columns:3fr 4fr;gap:20px;margin-top:22px}
+.pair img{display:block;width:100%;height:auto;image-rendering:pixelated}
+.pair figcaption{display:block;padding:6px 0;text-align:center}
+@media(max-width:665px){
+ .chooser:not([hidden]){font-size:14px;gap:0 12px}
+ .pair>div{display:flex;flex-direction:column;align-items:center;gap:12px}
+ .pair figure{width:100%}.pair figure:first-child{width:75%}
+}

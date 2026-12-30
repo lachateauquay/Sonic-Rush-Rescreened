@@ -67,3 +67,17 @@ document.querySelectorAll('a[href^="#"]').forEach(link => {
   link.addEventListener('click', () => openGuide(link.hash))
 })
 openGuide(location.hash)
+
+const chooser = document.querySelector('.chooser')
+function compareScene(active) {
+  for (const button of chooser.querySelectorAll('button')) {
+    const selected = button === active
+    button.setAttribute('aria-pressed', String(selected))
+    document.getElementById(button.getAttribute('aria-controls')).hidden = !selected
+  }
+}
+chooser.addEventListener('click', event => {
+  if (event.target.matches('button')) compareScene(event.target)
+})
+compareScene(chooser.querySelector('button'))
+chooser.hidden = false

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="63 139 534 188" width="534" height="188" role="img" aria-labelledby="title">
   <title id="title">Sonic Rush Rescreened</title>
-  <style>@media(prefers-color-scheme:dark){#subtitle{fill:#f3f7ff;stroke-opacity:1}}</style>
+  <style>@media(prefers-color-scheme:dark){#subtitle{fill:#c3d4ff}}</style>
   <defs>
     <linearGradient id="sun" x2="0" y1="0" y2="100%">
       <stop stop-color="#fff45a"/><stop offset=".6" stop-color="#ffda24"/><stop offset="1" stop-color="#ffab0a"/>

@@ -26,8 +26,9 @@ nav a:hover,.heading a:hover{text-decoration:underline}
 .intro{display:grid;grid-template-columns:36% 57%;align-items:center;justify-content:space-between;padding:clamp(54px,5.2vw,86px) 0}
 h1,h2,h3,p,figure{margin:0}
 h1{position:relative;max-width:410px}
-.logo{display:block;filter:drop-shadow(0 0 1px white) drop-shadow(0 0 1px white)}
-.logo img{color-scheme:light dark;display:block;width:100%;height:auto}
+.logo{display:block}
+@media(prefers-color-scheme:dark){.hero{background:linear-gradient(110deg,#101936,#152957 46%,#29224f 74%,#44296c)}.hero:after{opacity:.12}.hero .copy>p{color:#e3ebff;--blue:#a9d8ff}.logo{color-scheme:dark}}
+.logo img{display:block;width:100%;height:auto}
 .copy>p{margin:22px 0 27px;color:var(--ink);font-size:clamp(18px,1.53vw,21px);line-height:1.48;max-width:38ch;font-weight:550}
 .cta{width:fit-content;gap:11px;color:var(--ink);font-size:20px;font-weight:900;letter-spacing:-.45px;background:var(--yellow);border:2px solid;border-radius:10px;box-shadow:4px 4px var(--ink);padding:13px 23px}
 .cta small{font-weight:750;font-size:14px;letter-spacing:0;padding-left:13px;border-left:1px solid #987d18}

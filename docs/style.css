@@ -87,6 +87,13 @@ article p{font-size:16px;margin:0}
 .packages details[open]{margin-top:16px;background:#f2f7ff;padding:20px 24px}
 .packages details>:last-child{margin-bottom:0}
 #downloads .minor{max-width:none;margin-top:20px;font-size:15px}
+.course{display:grid;grid-template-columns:repeat(3,1fr);gap:26px;margin-top:26px}
+.course img{display:block;width:100%;height:auto;image-rendering:pixelated}
+.course figcaption{display:block;padding:18px 0 0;font-size:16px;font-weight:400}
+.course p{margin-top:8px}
+.band section+section{border-top:1px solid #becce4}
+@media(min-width:801px){#options img{order:-1}#options{grid-template-columns:51% 41%}}
+@media(max-width:800px){.course{grid-template-columns:1fr;gap:30px}.course figcaption{padding-top:12px}}
 .camera{display:grid;align-items:center;grid-template-columns:40% 51%;justify-content:space-between}
 .camera img{width:100%;height:auto;image-rendering:pixelated}
 .camera p{margin-top:18px}
@@ -122,8 +129,15 @@ article p{grid-column:1;padding-left:40px}.packages summary{position:static;heig
 .packages details[open]{margin:0;padding:0;background:none}
 .packages details[open] ol,.packages details[open] p{margin:10px 0 14px 40px}.packages details[open] p{padding-left:0}
 }
+@media(max-width:665px){
+nav{display:grid;grid-template-columns:1fr auto 1fr auto;gap:0 18px;padding-top:7px}
+.brand{grid-column:1/4;font-size:21px}.git{grid-row:1;grid-column:4;justify-self:end}
+nav a:not(.brand,.git){justify-content:center}
+nav a[href="#faq"]{grid-column:3/5;justify-self:end}
+nav a[href="#downloads"]{justify-self:start}
+}
 @media(max-width:540px){
-nav{gap:14px}nav a{font-size:14px}.brand{font-size:0;gap:0}.brand img{width:30px}
+nav{gap:0 14px}nav a{font-size:14px}.brand img{width:25px}
 .viewer{border-width:4px;box-shadow:4px 5px #2475de;border-radius:12px}
 figcaption{font-size:13px;gap:7px;padding:7px 2px 3px 5px;line-height:1.2;flex-wrap:wrap}
 figcaption button{min-width:44px;font-size:12px}.view-switch button{padding:0 7px}.arrows{gap:3px}

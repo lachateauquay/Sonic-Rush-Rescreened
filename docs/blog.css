@@ -11,7 +11,7 @@
 .entry h1{color:var(--ink);mix-blend-mode:normal;font-weight:950;line-height:1.06;letter-spacing:-.045em;font-size:clamp(36px,5.2vw,56px);margin:18px auto}
 .entry h2{font-size:clamp(26px,3vw,32px);letter-spacing:-.9px;margin-top:1.45em}
 .entry p{margin-top:1em}
-.entry .byline{margin:0 0 32px}
+.entry .byline{margin-block:0 32px}
 .entry .compare{max-width:100%;display:grid;gap:16px;grid-template-columns:1fr 1fr;margin:32px auto}
 .compare figcaption{display:block;margin-top:9px;font-size:15px;line-height:1.4}
 .entry .footnote{font-size:15px;border-top:1px solid #becce4;padding-top:18px;margin-top:36px}
@@ -23,7 +23,7 @@
 @media(max-width:800px){.post-link{grid-template-columns:1fr;gap:18px}.entry{font-size:17px;padding-top:30px}}
 @media(max-width:665px){nav:not(.story-nav){grid-template-columns:repeat(4,auto);justify-content:space-between;column-gap:4px}nav a[href="#faq"]{grid-column:4}.entry .compare{grid-template-columns:1fr;gap:20px}.story-nav{gap:8px;padding-top:0}.story-nav .brand{font-size:17px}}
 @media(max-width:375px){nav:not(.story-nav) a:not(.brand){font-size:13px}.story-nav .brand img{display:none}}
-.entry h1{max-width:700px}
+.entry h1{width:auto;max-width:700px}
 @media print{header,.entry .footnote{display:none}.entry{width:100%;padding:0;font-size:12pt;line-height:1.44}.entry h1{font-size:29pt;mix-blend-mode:normal}.entry h2{font-size:19pt;break-after:avoid}.entry .compare,.counts,.entry p{break-inside:avoid}.entry h2:first-of-type,.entry h2:nth-of-type(3){break-before:page;margin-top:0}.entry .compare{margin:15px 0}}
 @media print{.entry h2:nth-of-type(4){break-before:page;margin-top:0}}
 @media print{.entry>*,.story-head{max-width:100%}.entry p{margin-top:.75em}.entry h2{margin-top:1em}.entry h2:first-of-type,.entry h2:nth-of-type(3),.entry h2:nth-of-type(4){margin-top:0}.entry{font-size:11.75pt;line-height:1.4}}

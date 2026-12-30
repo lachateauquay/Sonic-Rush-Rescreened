@@ -4,10 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Sonic Rush Rescreened for Windows PC, Android and Steam Deck</title>
-<meta name="description" content="Download the unofficial widescreen port of Sonic Rush for PC, Android or Steam Deck. Compare camera settings and learn how to use your own Nintendo DS game file.">
+<meta name="description" content="Download Sonic Rush Rescreened for Windows PC, Android or Steam Deck. Compare widescreen camera modes and learn how to play Special Stages with a controller.">
 <meta name="robots" content="max-image-preview:large">
 <meta name="theme-color" content="#12235b">
 <link rel="canonical" href="https://rushrescreened.com/">
+<meta property="og:site_name" content="Sonic Rush Rescreened">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://rushrescreened.com/">
 <meta property="og:title" content="Sonic Rush Rescreened">
@@ -28,7 +29,7 @@
   "@type": "WebPage",
   "url": "https://rushrescreened.com/",
   "name": "Sonic Rush Rescreened for Windows PC, Android and Steam Deck",
-  "description": "Download the unofficial widescreen port of Sonic Rush for PC, Android or Steam Deck. Compare camera settings and learn how to use your own Nintendo DS game file.",
+  "description": "Download Sonic Rush Rescreened for Windows PC, Android or Steam Deck. Compare widescreen camera modes and learn how to play Special Stages with a controller.",
   "inLanguage": "en",
   "author": {
     "@type": "Person",
@@ -51,7 +52,23 @@
       "Steam Deck"
     ],
     "url": "https://rushrescreened.com/",
-    "sameAs": "https://github.com/lachateauquay/Sonic-Rush-Rescreened"
+    "sameAs": "https://github.com/lachateauquay/Sonic-Rush-Rescreened",
+    "screenshot": [
+      "https://rushrescreened.com/media/views/z21-169-336-0.webp",
+      "https://rushrescreened.com/media/boss-169.webp",
+      "https://rushrescreened.com/media/map-169.webp",
+      "https://rushrescreened.com/media/dialogue-169.webp",
+      "https://rushrescreened.com/media/tricks.webp",
+      "https://rushrescreened.com/media/options.webp"
+    ],
+    "applicationCategory": "GameApplication",
+    "downloadUrl": "https://rushrescreened.com/#downloads"
+  },
+  "isPartOf": {
+    "@type": "WebSite",
+    "@id": "https://rushrescreened.com/#website",
+    "name": "Sonic Rush Rescreened",
+    "url": "https://rushrescreened.com/"
   }
 }
 </script>
@@ -150,7 +167,7 @@
 <img src="media/DSGrid169.png" width="1280" height="720" loading="lazy" alt="Sonic approaching a loop in Leaf Storm. The entire loop fits on screen.">
 </section>
 <section class="wrap comparisons" id="widescreen">
-<h2>Beyond the regular stages</h2>
+<h2>Widescreen boss arenas, maps and cutscenes</h2>
 <div class="chooser" role="group" aria-label="Compare scenes" hidden>
 <button aria-controls="compare-boss" aria-pressed="true">Boss arenas</button>
 <button aria-controls="compare-map" aria-pressed="false">World map</button>
@@ -174,7 +191,7 @@
 </section>
 <section class="wrap" id="special-stages">
 <h2>Special Stages with a controller</h2>
-<p>Press <kbd>A</kbd> to start. You can play the whole course without a stylus.</p>
+<p>Press <kbd>A</kbd> to start. You can play the whole course without a stylus and adjust the stick response in <a href="#options">Controls and display</a>.</p>
 <div class="course">
 <figure><img src="media/pipe.webp" width="340" height="192" loading="lazy" alt="Sonic approaching a trail of rings along the left side of the half-pipe.">
 <figcaption><h3>Steer along the pipe</h3><p>Move left or right with the D-pad or left stick. To jump at the rim, push diagonally up and out when the course allows it.</p></figcaption></figure>
@@ -192,6 +209,7 @@
 </section></div>
 <section class="wrap split" id="faq"><div><h2>FAQ</h2><p>Found a problem? <a href="https://github.com/lachateauquay/Sonic-Rush-Rescreened/issues">Report it on GitHub</a> with your device, stage and the steps that led up to it.</p></div>
 <div class="guides">
+<details><summary>Do I need a Nintendo DS emulator? <svg width="20" height="20" aria-hidden="true" class="icon"><use href="#plus"/></svg></summary><p>No. The <a href="#downloads">v0.9.3 beta</a> uses static recompilation, so you can run it directly on Windows, Android or Steam Deck. On first launch, the port extracts artwork from your own Sonic Rush ROM on your device.</p></details>
 <details><summary>Why won’t my game file load? <svg width="20" height="20" aria-hidden="true" class="icon"><use href="#plus"/></svg></summary><p>This beta accepts the unmodified US revision 0 cartridge dump. If your file is inside a ZIP, extract it first. The <code>.nds</code> file should be 64 MiB (67,108,864 bytes) with CRC32 <code>3D630830</code>.</p></details>
 <details><summary>Can I play with a keyboard? <svg width="20" height="20" aria-hidden="true" class="icon"><use href="#plus"/></svg></summary><p>On Windows and Steam Deck, use the arrow keys or <kbd>WASD</kbd> to move. Press <kbd>Space</kbd> or <kbd>Z</kbd> to jump or confirm, and <kbd>X</kbd> to go back. In Special Stages, tap Space, Z or X for each target. See the <a href="https://github.com/lachateauquay/Sonic-Rush-Rescreened/releases/tag/v0.9.3-beta">full controls guide</a>.</p></details>
 <details id="saves"><summary>How do I back up my save? <svg width="20" height="20" aria-hidden="true" class="icon"><use href="#plus"/></svg></summary><p>On Windows, copy <code>rush.sav</code> from the folder with the game executable. On Android, open Files, choose Sonic Rush Rescreened in the side menu and copy <code>rush.sav</code> to Downloads. Uninstalling the app erases its private files.</p><p>On Steam Deck, see <code>README.txt</code> in the extracted folder for save locations.</p></details>

@@ -74,7 +74,7 @@
 </script>
 <link rel="icon" href="media/sonic-rush-rescreened-icon.svg">
 <link rel="preload" href="media/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=2">
+<link rel="stylesheet" href="style.css?v=3">
 <script src="captures.js" defer></script>
 <script src="site.js" defer></script>
 <link rel="stylesheet" href="blog.css">
@@ -103,6 +103,10 @@
 <p><i>Sonic Rush Rescreened</i> is an unofficial port that brings both Nintendo DS screens together in one widescreen view.</p>
 <a class="cta" href="#downloads"><svg width="23" height="23" aria-hidden="true" class="icon"><use href="#download"/></svg> Download <small>v0.9.3 beta</small></a>
 <p class="note">For <a href="#windows">Windows PC</a>, <a href="#android">Android</a> and <a href="#steam-deck">Steam Deck</a></p>
+<a class="hero-feedback" href="https://github.com/lachateauquay/Sonic-Rush-Rescreened/issues">
+<svg width="20" height="20" aria-hidden="true" class="icon"><use href="#github"/></svg>
+<span>Report a problem or request a feature <small>GitHub Issues</small></span>
+</a>
 </div>
 <figure class="viewer" aria-label="Gameplay preview">
 <div class="screen"><img id="scene" width="597" height="336" src="media/views/z21-169-336-0.webp" alt="Sonic jumping towards rings in Water Palace."></div>
@@ -127,6 +131,13 @@
 <p class="camera-tip" hidden></p>
 </figure>
 </div></div>
+<section class="beta-banner" aria-labelledby="beta-title">
+<div class="wrap">
+<h2 id="beta-title">Why we’re still in beta</h2>
+<p>We’re rebuilding how Rescreened runs around melonDS. We want people with lower-end devices to be able to play on Android, Windows and Steam Deck.</p>
+<p>The next release will be v1.0, with gameplay features you’ve been asking for built on a faster foundation. <a href="/blog/static-recompilation-isnt-always-the-answer/">Read about the rearchitecture</a>.</p>
+</div>
+</section>
 <section id="downloads" class="wrap">
 <div class="heading"><h2>Downloads and setup</h2><a href="https://github.com/lachateauquay/Sonic-Rush-Rescreened/releases/tag/v0.9.3-beta">v0.9.3 beta release notes <svg width="17" height="17" aria-hidden="true" class="icon"><use href="#external"/></svg></a></div>
 <p>The downloads don’t include the game. You’ll need your own copy of <strong>Sonic Rush (USA, revision 0)</strong> as an uncompressed <code>.nds</code> file. Rescreened extracts the artwork the first time you play.</p>
@@ -217,7 +228,7 @@
 <p>Why did I go towards emulation when static recompilation is all the rage these days?</p>
 <span>Read the post →</span></div></a>
 </section>
-<section class="wrap split" id="faq"><div><h2>FAQ</h2><p>Found a problem? <a href="https://github.com/lachateauquay/Sonic-Rush-Rescreened/issues">Report it on GitHub</a> with your device, stage and the steps that led up to it.</p><p>Other questions? <a href="/contact/">Contact me</a>.</p></div>
+<section class="wrap split" id="faq"><div><h2>FAQ</h2><p>Use <a href="https://github.com/lachateauquay/Sonic-Rush-Rescreened/issues">GitHub Issues</a> to report a problem or request a feature. For problems, include your device, stage and the steps that led up to it.</p><p>Other questions? <a href="/contact/">Contact me</a>.</p></div>
 <div class="guides">
 <details><summary>Do I need a Nintendo DS emulator? <svg width="20" height="20" aria-hidden="true" class="icon"><use href="#plus"/></svg></summary><p>No. The <a href="#downloads">v0.9.3 beta</a> uses static recompilation, so you can run it directly on Windows, Android or Steam Deck. On first launch, the port extracts artwork from your own Sonic Rush ROM on your device.</p></details>
 <details><summary>Why won’t my game file load? <svg width="20" height="20" aria-hidden="true" class="icon"><use href="#plus"/></svg></summary><p>This beta accepts the unmodified US revision 0 cartridge dump. If your file is inside a ZIP, extract it first. The <code>.nds</code> file should be 64 MiB (67,108,864 bytes) with CRC32 <code>3D630830</code>.</p></details>

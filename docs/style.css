@@ -191,3 +191,70 @@ article p{grid-column:1/-1;padding-left:0}
 #setup-image .magnified img{max-width:none;max-height:none;width:max(150%, 720px);cursor:zoom-out}
 #setup-image img{display:block;cursor:zoom-in;max-width:100%;max-height:calc(96dvh - 84px);object-fit:contain}
 @media(max-width:800px){.guide{grid-template-columns:1fr;gap:14px}.guide figcaption{margin-top:4px}}
+
+.hero-feedback {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 18px;
+  padding: 9px 12px;
+  border: 1px solid #a8b8da;
+  border-radius: 8px;
+  background: #ffffffdb;
+  color: var(--ink);
+  font-size: 15px;
+  text-align: left;
+  text-decoration: none;
+}
+
+.hero-feedback:hover span {
+  text-decoration: underline;
+}
+
+.hero-feedback small {
+  display: block;
+  font-size: 13px;
+  color: var(--blue);
+}
+
+.beta-banner {
+  padding-block: 28px;
+  border-bottom: 1px solid #d8c8ee;
+  background: #f6f0ff;
+}
+
+.beta-banner .wrap {
+  border-inline-start: 4px solid var(--blaze);
+  padding-inline-start: clamp(14px, 2.5vw, 26px);
+}
+
+.beta-banner h2 {
+  color: var(--ink);
+  font-size: clamp(22px, 3vw, 28px);
+}
+
+.beta-banner p {
+  max-width: 74ch;
+  margin-top: 6px;
+}
+
+@media (prefers-color-scheme: dark) {
+  .hero-feedback {
+    border-color: #7c92c5;
+    background: #17274f;
+    color: #f3f6ff;
+  }
+
+  .hero-feedback small {
+    color: #bdd4ff;
+  }
+
+  .beta-banner {
+    border-color: #55406d;
+    background: #271c3b;
+    color: #efe5ff;
+    --ink: #f9f4ff;
+    --blue: #c8d9ff;
+    --blaze: #b98ce9;
+  }
+}

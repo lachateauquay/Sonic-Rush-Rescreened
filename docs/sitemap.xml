@@ -43,4 +43,12 @@
     <image:image><image:loc>https://rushrescreened.com/media/views/z21-219-384-0.webp</image:loc></image:image>
     <image:image><image:loc>https://rushrescreened.com/media/DSGrid169.png</image:loc></image:image>
   </url>
+  <url>
+    <loc>https://rushrescreened.com/windows/</loc>
+    <image:image><image:loc>https://rushrescreened.com/media/setup-windows.png</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://rushrescreened.com/steam-deck/</loc>
+    <image:image><image:loc>https://rushrescreened.com/media/setup-deck-kdialog.png</image:loc></image:image>
+  </url>
 </urlset>

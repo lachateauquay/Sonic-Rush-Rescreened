@@ -40,7 +40,22 @@ function showPreview() {
 if (typeof captures !== 'undefined') {
   controls.hidden = false
   caption.className = 'sr'
-  controls.addEventListener('change', showPreview)
+  const previewKeys = ['stage', 'aspect', 'zoom', 'camera']
+  const pageURL = new URL(location.href)
+  selectors.forEach((select, index) => {
+    const value = pageURL.searchParams.get(previewKeys[index])
+    if ([...select.options].some(option => option.value === value)) {
+      select.value = value
+    }
+  })
+  controls.addEventListener('change', () => {
+    showPreview()
+    const previewURL = new URL(location.href)
+    selectors.forEach((select, index) => {
+      previewURL.searchParams.set(previewKeys[index], select.value)
+    })
+    history.replaceState(null, '', previewURL)
+  })
   window.addEventListener('pageshow', showPreview)
   showPreview()
 }

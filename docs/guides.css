@@ -7,3 +7,5 @@
   .guide-page .compare-three { grid-template-columns: 1fr; }
   .guide-page h1 { overflow-wrap: anywhere; }
 }
+
+.guide-page code { overflow-wrap: anywhere; }

@@ -1,5 +1,8 @@
 const viewer = document.querySelector('.viewer')
 const screenImage = viewer.querySelector('#scene')
+const mobileScene = viewer.querySelector('#scene-mobile')
+const defaultScene = screenImage.getAttribute('src')
+const mobileDefaultScene = mobileScene.getAttribute('srcset')
 const caption = viewer.querySelector('#caption')
 const controls = viewer.querySelector('.selectors')
 const selectors = [...controls.querySelectorAll('select')]
@@ -33,7 +36,15 @@ function showPreview() {
       : cameraTips[camera]
   tip.hidden = false
   screenImage.alt = name + ', Act 1. ' + descriptions[stage]
-  screenImage.src = 'media/views/' + key + '-' + frame + '.webp'
+  const scene = 'media/views/' + key + '-' + frame + '.webp'
+  if (screenImage.getAttribute('src') !== scene) {
+    screenImage.src = scene
+  }
+  if (scene === defaultScene) {
+    if (!mobileScene.hasAttribute('srcset')) mobileScene.srcset = mobileDefaultScene
+  } else {
+    mobileScene.removeAttribute('srcset')
+  }
   caption.textContent = [name + ' Act 1', ratio, scale, mode].join(', ') + '. ' + tip.textContent
 }
 

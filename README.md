@@ -6,7 +6,7 @@ Sonic Rush Rescreened is an unofficial widescreen port of the Nintendo DS game S
 
 **[Download the v0.9.3 beta](https://github.com/lachateauquay/Sonic-Rush-Rescreened/releases/tag/v0.9.3-beta)** · [All releases](https://github.com/lachateauquay/Sonic-Rush-Rescreened/releases) · [Developer guide](TESTING.md) · [How it works](ARCHITECTURE.md)
 
-**[Project website](https://rushrescreened.com/)** · [Android setup](https://rushrescreened.com/android/) · [Widescreen and camera guide](https://rushrescreened.com/widescreen/)
+**[Project website](https://rushrescreened.com/)** · [Windows setup](https://rushrescreened.com/windows/) · [Android setup](https://rushrescreened.com/android/) · [Steam Deck setup](https://rushrescreened.com/steam-deck/) · [Widescreen and camera guide](https://rushrescreened.com/widescreen/)
 
 ## Install the beta
 

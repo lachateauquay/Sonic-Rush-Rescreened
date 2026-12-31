@@ -9,3 +9,71 @@
 }
 
 .guide-page code { overflow-wrap: anywhere; }
+
+.guide-page .guide-list {
+  list-style: none;
+  padding: 0;
+}
+
+.guide-list li {
+  padding-block: 12px;
+  border-bottom: 1px solid #becce4;
+}
+
+.guide-list a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+.guide-page .guide-list p {
+  margin-top: 0;
+}
+
+.packages .setup-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  grid-area: 1 / 4;
+  min-height: 44px;
+  font-size: 15px;
+}
+
+.packages article:has(.setup-link) summary {
+  position: static;
+  width: fit-content;
+  min-height: 44px;
+}
+
+@media (max-width: 800px) {
+  .packages .setup-link {
+    grid-area: 3 / 3;
+  }
+
+  .packages article:has(.setup-link) details {
+    grid-row: 4;
+  }
+}
+
+@media (max-width: 665px) {
+  nav.main-nav:not(.story-nav) {
+    grid-template-columns: repeat(5, auto);
+    column-gap: 6px;
+  }
+
+  .main-nav .brand {
+    grid-column: 1 / 5;
+  }
+
+  .main-nav .git,
+  .main-nav a[href="#faq"] {
+    grid-column: 5;
+  }
+}
+
+@media (max-width: 540px) {
+  .packages .setup-link {
+    grid-area: 3 / 1;
+    justify-self: start;
+  }
+}

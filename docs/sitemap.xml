@@ -51,4 +51,11 @@
     <loc>https://rushrescreened.com/steam-deck/</loc>
     <image:image><image:loc>https://rushrescreened.com/media/setup-deck-kdialog.png</image:loc></image:image>
   </url>
+  <url><loc>https://rushrescreened.com/guides/</loc></url>
+  <url>
+    <loc>https://rushrescreened.com/special-stages/</loc>
+    <image:image><image:loc>https://rushrescreened.com/media/pipe.webp</image:loc></image:image>
+    <image:image><image:loc>https://rushrescreened.com/media/tricks.webp</image:loc></image:image>
+    <image:image><image:loc>https://rushrescreened.com/media/finish.webp</image:loc></image:image>
+  </url>
 </urlset>

@@ -28,4 +28,19 @@
     <image:image><image:loc>https://rushrescreened.com/media/views/z21-169-384-0.webp</image:loc></image:image>
   </url>
   <url><loc>https://rushrescreened.com/contact/</loc></url>
+  <url>
+    <loc>https://rushrescreened.com/android/</loc>
+    <image:image><image:loc>https://rushrescreened.com/media/setup-android.png</image:loc></image:image>
+    <image:image><image:loc>https://rushrescreened.com/media/setup-files.png</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://rushrescreened.com/widescreen/</loc>
+    <image:image><image:loc>https://rushrescreened.com/media/views/z21-169-192-0.webp</image:loc></image:image>
+    <image:image><image:loc>https://rushrescreened.com/media/views/z21-169-384-0.webp</image:loc></image:image>
+    <image:image><image:loc>https://rushrescreened.com/media/views/z21-169-384-1.webp</image:loc></image:image>
+    <image:image><image:loc>https://rushrescreened.com/media/views/z21-169-384-2.webp</image:loc></image:image>
+    <image:image><image:loc>https://rushrescreened.com/media/views/z21-43-384-0.webp</image:loc></image:image>
+    <image:image><image:loc>https://rushrescreened.com/media/views/z21-219-384-0.webp</image:loc></image:image>
+    <image:image><image:loc>https://rushrescreened.com/media/DSGrid169.png</image:loc></image:image>
+  </url>
 </urlset>

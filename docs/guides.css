@@ -1,0 +1,9 @@
+.guide-page h2 { line-height: 1.2; }
+.guide-page li + li { margin-top: .5em; }
+.guide-page .compare-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.guide-page .compare-single { grid-template-columns: minmax(0, 1fr); max-width: 700px; }
+.guide-page figcaption { color: inherit; }
+@media (max-width: 665px) {
+  .guide-page .compare-three { grid-template-columns: 1fr; }
+  .guide-page h1 { overflow-wrap: anywhere; }
+}

@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>How to play Sonic Rush on Android | Sonic Rush Rescreened</title>
+<meta name="description" content="Install Sonic Rush Rescreened on Android, choose the right APK, import your own game and back up your save. Includes screenshots and troubleshooting.">
+<meta name="robots" content="max-image-preview:large">
+<link rel="canonical" href="https://rushrescreened.com/android/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Sonic Rush Rescreened">
+<meta property="og:title" content="How to play Sonic Rush on Android">
+<meta property="og:description" content="Install Sonic Rush Rescreened on Android, choose the right APK, import your own game and back up your save. Includes screenshots and troubleshooting.">
+<meta property="og:url" content="https://rushrescreened.com/android/">
+<meta property="og:image" content="https://rushrescreened.com/media/setup-android.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/png" sizes="256x256" href="/media/sonic-rush-rescreened-icon.png">
+<link rel="stylesheet" href="/style.css?v=3">
+<link rel="stylesheet" href="/blog.css">
+<link rel="stylesheet" href="/guides.css">
+</head>
+<body>
+<header><nav class="wrap story-nav" aria-label="Main">
+<a href="/" class="brand"><img src="/media/sonic-rush-rescreened-icon.svg" width="36" height="44" alt="">Sonic Rush Rescreened</a>
+<a href="/#downloads">Downloads</a>
+</nav></header>
+<main class="entry guide-page">
+<h1>How to play Sonic Rush on Android</h1>
+<p class="byline">Guide for v0.9.3 Beta</p>
+
+<p>Rescreened brings the two Nintendo DS screens together in one view. You’ll need Android 10 or later and your own <strong>Sonic Rush (USA), revision 0</strong> cartridge dump. The APK doesn’t include the game.</p>
+<h2>1. Download the APK</h2>
+<ul>
+<li><a href="https://github.com/lachateauquay/Sonic-Rush-Rescreened/releases/download/v0.9.3-beta/SonicRushRescreened-arm64-v8a.apk">ARM64 APK</a> (44.4 MB) for devices with a 64-bit Android installation. Use this if your device supports 64-bit apps.</li>
+<li><a href="https://github.com/lachateauquay/Sonic-Rush-Rescreened/releases/download/v0.9.3-beta/SonicRushRescreened-armeabi-v7a.apk">Experimental 32-bit ARM APK</a> (46.9 MB) for devices running 32-bit Android. Requires OpenGL ES 3.0.</li>
+</ul>
+<p>Check your device’s Android build specifications if you’re unsure. Some phones with a 64-bit processor still run 32-bit Android. Both downloads are from the <a href="https://github.com/lachateauquay/Sonic-Rush-Rescreened/releases/tag/v0.9.3-beta">project’s GitHub release</a>.</p>
+<h2>2. Install and choose your game file</h2>
+<ol>
+<li>Open the APK from Downloads. If Android asks, allow installation from the app you opened it with. You can turn that permission off again after installing.</li>
+<li>Open <strong>Sonic Rush Rescreened</strong> and tap <strong>Choose file</strong>.</li>
+<li>Find your uncompressed <code>.nds</code> dump. If it’s missing from <strong>Recent</strong>, open the file picker’s side menu and browse to <strong>Downloads</strong> or the folder where you saved it. Android may show it as a BIN file.</li>
+<li>Tap the file and wait while Rescreened prepares the artwork. Later launches reuse your imported copy.</li>
+</ol>
+<div class="compare">
+<figure><a href="/media/setup-android.png"><img src="/media/setup-android.png" width="1280" height="720" loading="lazy" alt="First launch dialog with Choose file at the bottom right."></a><figcaption>Choose file on first launch</figcaption></figure>
+<figure><a href="/media/setup-files.png"><img src="/media/setup-files.png" width="1280" height="720" loading="lazy" alt="Android’s Downloads folder with SonicRush.nds visible."></a><figcaption>Find the .nds file in Downloads</figcaption></figure>
+</div>
+<h2>3. Set up your controls and camera</h2>
+<p>Open <strong>Controls</strong> to resize the touch buttons, adjust their opacity or hide them. To use a Bluetooth controller, pair it in Android’s Bluetooth settings before opening the game. See the <a href="/#features">controller and Special Stage examples</a>.</p>
+<p>Try the <a href="/widescreen/">camera and zoom guide</a> to see how each setting changes the view. If play slows down or the sound breaks up, reduce the zoom to show less of the stage and test the same section again.</p>
+<h2>Back up your save before updating</h2>
+<p>After saving in-game, open <strong>Files</strong> and choose <strong>Sonic Rush Rescreened</strong> in the side menu. Long-press <code>rush.sav</code>, open the three-dot menu and choose <strong>Copy to</strong>. Save the copy to Downloads or another folder outside the app. Uninstalling the app clears its private files.</p>
+<h2>Troubleshooting</h2>
+<ul>
+<li><strong>APK won’t install.</strong> Check that you’re on Android 10 or later and that you chose the correct APK. If there’s already a copy installed, back up your save before replacing it.</li>
+<li><strong>The game file was rejected.</strong> Extract the <code>.nds</code> from its archive. The accepted US revision 0 dump is 64 MiB (67,108,864 bytes) with CRC32 <code>3D630830</code>.</li>
+<li><strong>A boss or Special Stage slows down.</strong> Try a lower zoom. If it still happens, <a href="https://github.com/lachateauquay/Sonic-Rush-Rescreened/issues">file an issue</a> with your device model, build, stage and zoom. An on-screen timer in a short clip makes the spot easier to find.</li>
+</ul>
+
+<p class="footnote"><a href="/">Home</a> · <a href="/android/">Android setup</a> · <a href="/widescreen/">Widescreen and camera</a> · <a href="/contact/">Contact</a></p>
+</main>
+</body></html>

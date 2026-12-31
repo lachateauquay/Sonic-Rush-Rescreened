@@ -38,6 +38,7 @@
 !/recomp/object_rules.def
 !/recomp/touch_controls.svg
 !/recomp/renderer_patches/*.patch
+!/recomp/rush05.patch
 !/recomp/renderer_patches/manifest.json
 !/recomp/shader_src/*.glsl
 !/recomp/shader_src/variants.json

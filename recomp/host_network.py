@@ -1,9 +1,9 @@
 """Keep the pinned guest Wi-Fi peripheral, with optional host transport."""
 from hashlib import sha256
 
-WIFI_SHA256 = "acb0b3e26861d1a73a0f09e5f1c021440f6df056346a65b40609c104fb2ea104"
-# Unmodified ndsrecomp f6f13677, before the desktop transport patches.
-UPSTREAM_WIFI_SHA256 = "b91e4afbc190de2af6c96135119f6166e0554f187b7053bb3fd43d56a8926902"
+WIFI_SHA256 = "65046c81fb3e853d4098ffc52f48d93b63786be938f4d269d211e64a7a173154"
+# Unmodified ndsrecomp 0a478272, before the desktop transport patches.
+UPSTREAM_WIFI_SHA256 = "4c1bee3575c85c03bede309f67dce2864e62cca155f0eaef5238d51fe5fe7a03"
 HOST_SOURCES = ("src/wifi_net.cpp", "src/net/net_replay.cpp",
                 "vendor/melonds/net/Net.cpp", "vendor/melonds/net/PacketDispatcher.cpp",
                 "vendor/melonds/net/Net_Slirp.cpp")
@@ -86,7 +86,7 @@ def configure(runner, cmake):
     src = runner / 'src'
     bridge = offline_bridge((src/'wifi_net.cpp').read_text(encoding='utf8'))
     start = cmake.index('add_subdirectory(vendor/melonds/net/libslirp')
-    end = cmake.index('if(DEFINED ENV{RECOMP_UI_ROOT})', start)
+    end = cmake.index('# The runner: runtime ABI', start)
     cmake = cmake[:start] + """option(RESCREENED_HOST_NETWORK "Compile upstream host network transports" OFF)
 if(NDS_ENABLE_PCAP_BACKEND AND NOT RESCREENED_HOST_NETWORK)
     message(FATAL_ERROR "PCAP requires RESCREENED_HOST_NETWORK")

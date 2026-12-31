@@ -1,6 +1,6 @@
 --- a/vendor/melonds/GPU3D.cpp
 +++ b/vendor/melonds/GPU3D.cpp
-@@ -22,6 +22,7 @@
+@@ -23,6 +23,7 @@
  #include "NDS.h"
  #include "GPU.h"
  #include "FIFO.h"
@@ -8,15 +8,15 @@
  #include "GPU3D_Soft.h"
  #include "Platform.h"
  #include "GPU3D.h"
-@@ -189,6 +190,7 @@
- 
+@@ -191,6 +192,7 @@
  void GPU3D::Reset() noexcept
  {
+     NativeProjectionCache.clear();
 +    ResetArenaProjection();
      CmdFIFO.Clear();
      CmdPIPE.Clear();
  
-@@ -320,6 +322,8 @@
+@@ -323,6 +325,8 @@
      {
          softRenderer->SetupRenderThread(NDS.GPU);
      }
@@ -25,7 +25,7 @@
  
      CmdFIFO.DoSavestate(file);
      CmdPIPE.DoSavestate(file);
-@@ -978,6 +982,7 @@
+@@ -1000,6 +1004,7 @@
      return nverts;
  }
  
@@ -33,7 +33,7 @@
  bool ClipCoordsEqual(Vertex* a, Vertex* b)
  {
      return a->Position[0] == b->Position[0] &&
-@@ -986,8 +991,11 @@
+@@ -1008,8 +1013,11 @@
             a->Position[3] == b->Position[3];
  }
  
@@ -45,7 +45,7 @@
      Vertex clippedvertices[10];
      Vertex* reusedvertices[2];
      int clipstart = 0;
-@@ -1118,6 +1126,41 @@
+@@ -1140,6 +1148,41 @@
  
      // clipping
  
@@ -87,16 +87,56 @@
      nverts = ClipPolygon<true>(*this, clippedvertices, nverts, clipstart);
      if (nverts == 0)
      {
-@@ -1690,7 +1733,7 @@
+@@ -1483,16 +1526,8 @@
+     return static_cast<s32>((static_cast<s64>(x) * 256) / width);
+ }
+ 
+-void GPU3D::SubmitVertex() noexcept
+-{
+-    s64 vertex[4] = {(s64)CurVertex[0], (s64)CurVertex[1], (s64)CurVertex[2], 0x1000};
+-    Vertex* vertextrans = &TempVertexBuffer[VertexNumInPoly];
+-
+-    UpdateClipMatrix();
+-    vertextrans->Position[0] = (vertex[0]*ClipMatrix[0] + vertex[1]*ClipMatrix[4] + vertex[2]*ClipMatrix[8] + vertex[3]*ClipMatrix[12]) >> 12;
+-    vertextrans->Position[1] = (vertex[0]*ClipMatrix[1] + vertex[1]*ClipMatrix[5] + vertex[2]*ClipMatrix[9] + vertex[3]*ClipMatrix[13]) >> 12;
+-    vertextrans->Position[2] = (vertex[0]*ClipMatrix[2] + vertex[1]*ClipMatrix[6] + vertex[2]*ClipMatrix[10] + vertex[3]*ClipMatrix[14]) >> 12;
+-    vertextrans->Position[3] = (vertex[0]*ClipMatrix[3] + vertex[1]*ClipMatrix[7] + vertex[2]*ClipMatrix[11] + vertex[3]*ClipMatrix[15]) >> 12;
++void GPU3D::ProjectRushVertex(Vertex* vertextrans) const noexcept
++{
+     ProjectStageVertex(vertextrans->Position);
+     // Preserve the native horizontal pixel scale while expanding the clip
+     // volume and full-width viewport. Scaling clip X by 256/output_width is
+@@ -1512,7 +1547,19 @@
+     vertextrans->Position[0] = ExpandClipX(vertextrans->Position[0], RenderWidth,
+         GuestWideProjection || fit_special_sky || fit_ascent_glow,
+         Viewport[0] == 0 && Viewport[4] == 256);
+-
++}
++
++void GPU3D::SubmitVertex() noexcept
++{
++    s64 vertex[4] = {(s64)CurVertex[0], (s64)CurVertex[1], (s64)CurVertex[2], 0x1000};
++    Vertex* vertextrans = &TempVertexBuffer[VertexNumInPoly];
++
++    UpdateClipMatrix();
++    vertextrans->Position[0] = (vertex[0]*ClipMatrix[0] + vertex[1]*ClipMatrix[4] + vertex[2]*ClipMatrix[8] + vertex[3]*ClipMatrix[12]) >> 12;
++    vertextrans->Position[1] = (vertex[0]*ClipMatrix[1] + vertex[1]*ClipMatrix[5] + vertex[2]*ClipMatrix[9] + vertex[3]*ClipMatrix[13]) >> 12;
++    vertextrans->Position[2] = (vertex[0]*ClipMatrix[2] + vertex[1]*ClipMatrix[6] + vertex[2]*ClipMatrix[10] + vertex[3]*ClipMatrix[14]) >> 12;
++    vertextrans->Position[3] = (vertex[0]*ClipMatrix[3] + vertex[1]*ClipMatrix[7] + vertex[2]*ClipMatrix[11] + vertex[3]*ClipMatrix[15]) >> 12;
++    ProjectRushVertex(vertextrans);
+     // this probably shouldn't be.
+     // the way color is handled during clipping needs investigation. TODO
+     vertextrans->Color[0] = (VertexColor[0] << 12) + 0xFFF;
+@@ -1735,7 +1782,7 @@
          cube[i].Position[2] = ((s64)x*ClipMatrix[2] + (s64)y*ClipMatrix[6] + (s64)z*ClipMatrix[10] + (s64)0x1000*ClipMatrix[14]) >> 12;
          cube[i].Position[3] = ((s64)x*ClipMatrix[3] + (s64)y*ClipMatrix[7] + (s64)z*ClipMatrix[11] + (s64)0x1000*ClipMatrix[15]) >> 12;
          ProjectStageVertex(cube[i].Position);
 -        cube[i].Position[0] = ExpandClipX(cube[i].Position[0], RenderWidth,
 +        cube[i].Position[0] = ExpandClipX(cube[i].Position[0], 256,
              GuestWideProjection, Viewport[0] == 0 && Viewport[4] == 256);
-     }
- 
-@@ -2561,6 +2604,30 @@
+         // Visibility must use the same clip volume as SubmitVertex. Otherwise
+         // the guest skips whole models (including MKDS karts and items) in
+@@ -2614,6 +2661,30 @@
      return a->SortKey < b->SortKey;
  }
  
@@ -127,7 +167,7 @@
  void GPU3D::VBlank() noexcept
  {
      if (GeometryEnabled)
-@@ -2569,27 +2636,15 @@
+@@ -2622,27 +2693,15 @@
          {
              if (FlushRequest)
              {
@@ -162,7 +202,7 @@
                  RenderNumPolygons = NumPolygons;
                  RenderFrameIdentical = false;
              }
-@@ -2625,6 +2680,7 @@
+@@ -2678,6 +2737,7 @@
  
          if (FlushRequest)
          {
@@ -170,7 +210,7 @@
              CurRAMBank = CurRAMBank?0:1;
              CurVertexRAM = &VertexRAM[CurRAMBank ? 6144 : 0];
              CurPolygonRAM = &PolygonRAM[CurRAMBank ? 2048 : 0];
-@@ -2640,7 +2696,9 @@
+@@ -2693,7 +2753,9 @@
  
  void GPU3D::VCount215(GPU& gpu) noexcept
  {

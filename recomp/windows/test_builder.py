@@ -10,35 +10,19 @@ from zipfile import ZipFile
 
 from recomp.windows import builder
 
-
-import tempfile
-
-from recomp.bank_hooks import patch_pause_menu
+from recomp.bank_hooks import SITES, site_table
 
 
-class PauseBankTest(unittest.TestCase):
-    def test_unique_target_across_generator_layouts(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            anchor = "L_02055D54:\n    g_cpu.R[0] = _v_02055D54;\n"
-            with self.assertRaises(ValueError):
-                patch_pause_menu(root)
-            for suffix in ("15", "19", "21"):
-                bank = root / f"sonic_arm9_main_{suffix}.c"
-                bank.write_text(anchor)
-                patch_pause_menu(root)
-                first = bank.read_bytes()
-                self.assertEqual(first.count(b"_v_02055D54 |= 2u;"), 1)
-                patch_pause_menu(root)
-                self.assertEqual(bank.read_bytes(), first)
-                bank.write_text(anchor * 2)
-                with self.assertRaises(ValueError):
-                    patch_pause_menu(root)
-                bank.unlink()
-            for suffix in ("15", "19"):
-                (root / f"sonic_arm9_main_{suffix}.c").write_text(anchor)
-            with self.assertRaises(ValueError):
-                patch_pause_menu(root)
+class PresentationSites(unittest.TestCase):
+    def test_unique_pause_guard(self):
+        self.assertEqual(tuple(sorted(set(SITES))), SITES)
+        self.assertEqual(SITES.count(0x02055D54), 1)
+        with self.assertRaises(ValueError):
+            site_table(b"", b"")
+        main = bytearray(0x70000)
+        main[0x55D54:0x55D58] = bytes.fromhex("11223344")
+        guards = site_table(main, bytes(0xA0000))
+        self.assertEqual(guards.count("{0x02055d54u, 0x44332211u},"), 1)
 
 
 class WindowsBuilder(unittest.TestCase):

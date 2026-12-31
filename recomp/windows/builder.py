@@ -199,10 +199,13 @@ def build(root, home, rom, target="android"):
         run("Translating the ROM...", "python", "recomp/generate.py", "rush05-review",
             "input.nds", "build/recomp/host")
         run("Preparing the game engine...", "python", "recomp/port.py")
-        expected = "08a09e3bc65a163f35d8ab4bb20af979bd5fb0fe5c8265c760b44ca980a17159"
+        expected = "0374c813af16fd8b422c4d51e755f3567fe9457012b7db01fc098c617e0c045b"
         actual = bank_digest(work / "host/title-banks")
         if actual != expected:
             raise ValueError(f"Generated game code differs from the tested build ({actual}).")
+        functions = bank_digest(work / "host/functions")
+        if functions != "b047963e81ccd14730a8d2da03eebee86b24d0fd99e7d6aca760c7a7acc4a3d2":
+            raise ValueError(f"Generated ARM9 functions differ from the tested build ({functions}).")
         if target != "windows":
             print("Building Android Apk", flush=True)
             run(f"Configuring {arch}...", "pwsh", "-NoProfile", "-File", "recomp/configure.ps1",

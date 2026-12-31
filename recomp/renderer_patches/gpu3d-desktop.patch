@@ -1,11 +1,23 @@
 --- a/src/gpu3d.cpp
 +++ b/src/gpu3d.cpp
-@@ -1,3 +1,4 @@
+@@ -1,4 +1,5 @@
+ #include "display_limits.h"
 +#include "texture_handoff.hpp"
  // Bridge between the runner and the vendored melonDS GPU3D device model.
  // Owns the melonDS::NDS shim instance and implements the shim interfaces
  // declared in runner/vendor/melonds/{NDS.h, GPU.h, Platform.h} in terms of
-@@ -502,11 +503,17 @@
+@@ -70,8 +71,8 @@
+ }
+ void native_3d_latch() {
+     auto& g = g_nds.GPU.GPU3D;
+-    nds_native_3d_raster(g_native_3d.Display(), g, g.GetGuestWideProjection());
+-    nds_native_3d_latch_registers(g);
++    g.FlushAttributes = g_native_3d.Display().swap_attributes;
++    g.FlushRequest = 1;
+ }
+ #endif
+ #if defined(NDS_USE_NATIVE_GL)
+@@ -606,11 +607,17 @@
      if (gen == g_texture_flat_gen && cloud.asset == g_flat_cloud_asset &&
          cloud.address == g_flat_cloud_texture)
          return false;
@@ -24,3 +36,69 @@
      if (cloud.asset) {
          std::array<uint8_t, 32 * 32 / 2> pixels{};
          if (bus_debug_copy(9, cloud.asset, pixels.data(), pixels.size()))
+@@ -1660,6 +1667,7 @@
+ #if defined(NDS_NATIVE_3D)
+     NdsEmuScope region(NDS_EMU_GEOM);
+     if (g_native_3d.VBlank()) native_3d_latch();
++    g_nds.GPU.GPU3D.VBlank();
+     native_3d_irq();
+ #else
+     g_nds.GPU.GPU3D.VBlank();
+@@ -1687,7 +1695,7 @@
+     if (!profiling()) {
+ #if defined(NDS_NATIVE_3D)
+         if (!g_nds.GPU.GPU3D.AbortFrame)
+-            g_nds.GPU.GPU3D.GetCurrentRenderer().RenderFrame(g_nds.GPU);
++            g_nds.GPU.GPU3D.VCount215(g_nds.GPU);
+ #else
+         g_nds.GPU.GPU3D.VCount215(g_nds.GPU);
+ #endif
+@@ -1705,7 +1713,7 @@
+     const auto start = ProfileClock::now();
+ #if defined(NDS_NATIVE_3D)
+     if (!g_nds.GPU.GPU3D.AbortFrame)
+-        g_nds.GPU.GPU3D.GetCurrentRenderer().RenderFrame(g_nds.GPU);
++        g_nds.GPU.GPU3D.VCount215(g_nds.GPU);
+ #else
+     g_nds.GPU.GPU3D.VCount215(g_nds.GPU);
+ #endif
+@@ -1935,3 +1943,39 @@
+     }
+ #endif
+ }
++
++#if defined(NDS_NATIVE_3D)
++namespace nds_native_3d {
++melonDS::GPU3D& rush_gpu() { return g_nds.GPU.GPU3D; }
++void rush_submit(std::span<const Vertex> vertices, uint32_t mode, uint32_t strip,
++                 uint32_t attributes, uint32_t texture, uint32_t palette) {
++    auto& g = g_nds.GPU.GPU3D;
++    g.PolygonMode = mode;
++    g.NumConsecutivePolygons = strip;
++    if (!strip) g.LastStripPolygon = nullptr;
++    g.CurPolygonAttr = attributes;
++    g.TexParam = texture;
++    g.TexPalette = palette;
++    g.ClipMatrix[3] = vertices.front().perspective;
++    const uint32_t vp = vertices.front().viewport;
++    g.Viewport[0] = vp & 255;
++    g.Viewport[1] = (191 - ((vp >> 8) & 255)) & 255;
++    g.Viewport[2] = (vp >> 16) & 255;
++    g.Viewport[3] = (191 - (vp >> 24)) & 255;
++    g.Viewport[4] = (g.Viewport[2] - g.Viewport[0] + 1) & 511;
++    g.Viewport[5] = (g.Viewport[1] - g.Viewport[3] + 1) & 255;
++    auto* out = g.TempVertexBuffer;
++    for (const Vertex& v : vertices) {
++        *out = {};
++        std::copy(v.clip.begin(), v.clip.end(), out->Position);
++        // Native geometry supplies expanded 9-bit channels. Rescreened clips
++        // in 5-bit space and expands them when it creates the final vertices.
++        for (int i = 0; i < 3; ++i)
++            out->Color[i] = ((v.color[i] >> 16) << 12) | 0xfff;
++        std::copy(v.texture.begin(), v.texture.end(), out->TexCoords);
++        g.ProjectRushVertex(out++);
++    }
++    g.SubmitRushPolygon();
++}
++}
++#endif

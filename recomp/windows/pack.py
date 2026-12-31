@@ -40,7 +40,7 @@ recomp/oam_rows.hpp
 recomp/object_rules.def
 recomp/object_rules.hpp
 recomp/portal_probe.hpp
-recomp/renderer_patch.py
+recomp/renderer_patch.py recomp/rush05.patch recomp/rush_hooks.cpp
 recomp/rom_symbols.hpp
 recomp/scene_probe.hpp
 recomp/special_stage_input.hpp

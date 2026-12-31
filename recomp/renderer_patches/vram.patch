@@ -3,17 +3,17 @@
 @@ -1,3 +1,4 @@
 +#include "texture_handoff.hpp"
  #include "vram.h"
- 
- #include <algorithm>
-@@ -32,6 +33,7 @@
- std::array<uint32_t, kExecPageCount> g_vram_generation{};
- std::array<uint8_t, 0x800> g_palette{};
+ #include "runtime_arm.h"
+ #include "build_policy.h"
+@@ -36,6 +37,7 @@
+ std::array<NdsPaletteChange, NDS_PALETTE_CHANGE_RING> g_palette_changes{};
+ uint64_t g_palette_change_total = 0;
  std::array<uint8_t, 0x800> g_oam{};
 +uint64_t g_oam_geometry[2]{};
  std::array<uint8_t, 9> g_cnt{};
  uint16_t g_lcdc = 0;
  std::array<uint16_t, 32> g_abg{};
-@@ -352,6 +354,7 @@
+@@ -356,6 +358,7 @@
                g_vram_generation.begin());
      std::copy(in.palette.begin(), in.palette.end(), g_palette.begin());
      std::copy(in.oam.begin(), in.oam.end(), g_oam.begin());
@@ -21,7 +21,7 @@
  
      g_cnt.fill(0);
      g_lcdc = 0;
-@@ -381,6 +384,7 @@
+@@ -385,6 +388,7 @@
  void nds_vram_reset() {
      g_vram.fill(0); g_vram_written.fill(0); g_vram_generation.fill(0);
      g_palette.fill(0); g_oam.fill(0); g_cnt.fill(0);
@@ -29,7 +29,7 @@
      g_lcdc = 0; g_abg.fill(0); g_aobj.fill(0); g_bbg.fill(0); g_bobj.fill(0);
      g_abg_ext.fill(0); g_aobj_ext = 0; g_bbg_ext.fill(0); g_bobj_ext = 0;
      g_texture.fill(0); g_texpal.fill(0); g_arm7.fill(0);
-@@ -388,6 +392,11 @@
+@@ -392,6 +396,11 @@
      refresh_renderer_views();
  }
  
@@ -41,7 +41,7 @@
  void nds_vram_map(unsigned bank, uint8_t value) {
      if (bank >= 9) return;
      const uint8_t next = sanitize(bank, value);
-@@ -397,6 +406,8 @@
+@@ -401,6 +410,8 @@
      // Only a change to a GX-visible slot invalidates its flattened view.
      const auto old_texture = g_texture;
      const auto old_palette = g_texpal;
@@ -50,7 +50,7 @@
      apply_map(bank, g_cnt[bank], false);
      g_cnt[bank] = next;
      apply_map(bank, next, true);
-@@ -533,8 +544,14 @@
+@@ -560,8 +571,14 @@
          arm9_vram_write(addr, value, width);
      } else if ((addr & 0xFF000000u) == 0x07000000u) {
          const uint16_t power = nds_powercontrol9();
@@ -67,7 +67,7 @@
      }
  }
  
-@@ -575,6 +592,10 @@
+@@ -638,6 +655,10 @@
      return (nds_powercontrol9() & bit) ? g_palette.data() + engine * 0x400u
                                       : nullptr;
  }

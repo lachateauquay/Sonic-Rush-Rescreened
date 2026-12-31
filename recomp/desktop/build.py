@@ -45,7 +45,7 @@ for folder in ["cmake", "external", "generated", "vendor", "bios", "recompiler",
 # Restore the pinned desktop sources while preserving the shared geometry hooks.
 sys.path.insert(0, str(Path(__file__).absolute().parent.parent))
 from banner_icon import banner_ico, read_banner
-from renderer_patch import apply_renderer_patch
+from renderer_patch import apply_renderer_patch, apply_display_patches
 if args.runtime_only:
     from public_icon import write_icon
     write_icon(out / "game.ico")
@@ -60,6 +60,7 @@ for name in ("PlatformOGL.h", "GPU3D_Compute.cpp", "GPU3D_TexcacheOpenGL.cpp"):
     shutil.copyfile(path.with_suffix(".android-base"), path)
 apply_renderer_patch(src, "GPU3D-compute-desktop")
 apply_renderer_patch(src, "gpu3d-desktop")
+apply_display_patches(src)
 cmake = (base / "CMakeLists.txt").read_text()
 if "add_library(nds_runner SHARED" not in cmake:
     raise ValueError("Generate the Android host and run port.py first")

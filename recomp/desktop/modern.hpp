@@ -14,7 +14,7 @@ class Modern {
     SDL_GPUSampler* sampler=nullptr;
     SDL_GPUTransferBuffer* upload=nullptr;
     SDL_GPUTextureFormat format{};
-    int tx=0,ty=0;
+    int tx=0,ty=0,scale=1;
     bool claimed=false, video=false;
 
     bool image(int cols,int rows) {
@@ -35,7 +35,7 @@ class Modern {
     }
 
     void render(SDL_GPUCommandBuffer* cmd,SDL_GPUTexture* dest,int w,int h,bool menu,int mode) {
-        Layout layout(tx,ty,w,h,menu);
+        Layout layout(tx/scale,ty/scale,w,h,menu);
         SDL_GPUViewport vp{float(layout.x()),float(layout.y()),float(layout.cw),float(layout.ch),0,1};
         SDL_GPUColorTargetInfo target{};
         target.texture=dest;
@@ -47,7 +47,7 @@ class Modern {
         SDL_SetGPUViewport(pass,&vp);
         SDL_GPUTextureSamplerBinding binding{texture,sampler};
         SDL_BindGPUFragmentSamplers(pass,0,&binding,1);
-        auto vars=layout.uniforms(mode);
+        auto vars=layout.uniforms(mode,scale);
         SDL_PushGPUFragmentUniformData(cmd,0,vars.data(),sizeof(vars));
         SDL_DrawGPUPrimitives(pass,3,1,0,0);
         SDL_EndGPURenderPass(pass);
@@ -141,7 +141,9 @@ public:
         return pipe && sampler;
     }
 
-    bool draw(const uint32_t* pixels,int cols,int rows,int w,int h,bool menu,int mode,bool probe) {
+    bool draw(const uint32_t* pixels,int cols,int rows,int w,int h,bool menu,int mode,bool probe,int factor) {
+        scale=factor;
+        cols*=scale; rows*=scale;
         if((cols!=tx || rows!=ty) && !image(cols,rows)) return false;
         auto dst=SDL_MapGPUTransferBuffer(dev,upload,true);
         if(!dst) return false;

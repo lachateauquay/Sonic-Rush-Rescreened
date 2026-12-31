@@ -1,0 +1,7 @@
+--- a/src/gpu2d.cpp
++++ b/src/gpu2d.cpp
+@@ -1,0 +2,4 @@
++    // Latch the matching presentation raster before the next 3D submission.
++    if(!y) margins::quality.latch(job.buffer);
++    const auto& detail=margins::quality.frames[job.buffer];
++    if(direct_3d && detail && detail->wide) job.pc_raster=true;

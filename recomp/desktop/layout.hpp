@@ -23,8 +23,8 @@ struct Layout {
     }
     int x() const {return (w-cw)/2;}
     int y() const {return (h-ch)/2;}
-    std::array<float,8> uniforms(int mode) const {
-        return {float(cols),float(rows),mode==1?scale*cell:float(mode),mode==1?cell:0.f,float(h)};
+    std::array<float,8> uniforms(int mode,int detail=1) const {
+        return {float(cols),float(rows),mode==1?scale*cell:float(mode),mode==1?cell:0.f,float(h),float(detail)};
     }
 };
 }

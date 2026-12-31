@@ -541,6 +541,8 @@ int android_frontend() {
                 for(int n=1;n<=O::resolutions;n++)
                     if(options.resize(window,(options.resolution+n*delta+O::resolutions)%O::resolutions)) break;
                 break;
+            case O::Scale3D: options.scale3D=1+(options.scale3D-1+delta+4)%4; break;
+            case O::Supersample: options.samples=1+(options.samples-1+delta+4)%4; break;
             case O::VSync:
             case O::Buffer:
             case O::Backend: {
@@ -704,10 +706,14 @@ int android_frontend() {
             w=rect.right; h=rect.bottom;
         }
         if(test.id) keys=test.input(i,keys,padProbe);
+        const auto inputScene=view->current();
+        margins::quality.panorama=inputScene==SonicScene::BossBattle ||
+            inputScene==SonicScene::BossTransition || inputScene==SonicScene::SpecialStagePlay;
+        margins::quality.scale=nativeView?1:options.scale3D;
+        margins::quality.samples=nativeView?1:options.samples;
         android_set_reticle(options.reticle!=0);
         margins::captureBossAtStart = (keys & 8) != 0;
         using special_stage::Phase;
-        const auto inputScene=view->current();
         const bool inPipe=inputScene==SonicScene::SpecialStagePlay;
         const bool intro=inputScene==SonicScene::SpecialStageIntro;
         const bool pipePaused=inPipe && stage_pause_active();
@@ -961,7 +967,12 @@ int android_frontend() {
         }
         bool probe=!pgoSweep && !paced && expanded && replayTick==120;
         const auto beforeDraw=timePhases?Clock::now():deadline;
-        if(modern && !modern->draw(pixels,width,height,w,h,menu,lcdMode,probe)) {
+        const uint32_t* display=pixels;
+        int scale=1;
+        if(margins::quality.enabled() && !options.visible && !leaving && !nativeView &&
+           (expanded || inBoss || scene==SonicScene::SpecialStagePlay || scene==SonicScene::BossTransition))
+            scale=rush_detail_frame(display,width,height,expanded,lcd);
+        if(modern && !modern->draw(display,width,height,w,h,menu,lcdMode,probe,scale)) {
             fprintf(stderr,"GPU draw failed: %s\\n",SDL_GetError());
             return 5;
         }
@@ -981,11 +992,11 @@ int android_frontend() {
             fclose(raw);
             if(!wrote) return 6;
         }
-        if(screen && !screen->draw(pixels,width,height,w,h,menu,lcdMode,probe,introFrame)) {
+        if(screen && !screen->draw(display,width,height,w,h,menu,lcdMode,probe,introFrame,scale)) {
             fprintf(stderr,"D3D11 failed, using GDI\n");
             screen.reset();
         }
-        if(!modern && !screen) present(pixels,width,height,w,h,menu);
+        if(!modern && !screen) present(display,width*scale,height*scale,w,h,menu);
         if(phaseProfile && entered && scene==SonicScene::Gameplay) {
             auto us=[](auto elapsed){return std::chrono::duration<double,std::micro>(elapsed).count();};
             fprintf(stderr,"phase tick=%u guest_us=%.1f compose_us=%.1f draw_us=%.1f\n",

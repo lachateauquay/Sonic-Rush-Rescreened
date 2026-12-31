@@ -1,0 +1,41 @@
+--- a/vendor/melonds/GPU3D_Soft.cpp
++++ b/vendor/melonds/GPU3D_Soft.cpp
+@@ -20 +20 @@
+-        memset(&StencilBuffer[MaxRenderWidth * (y&0x1)], 0, RenderWidth);
++        memset(&StencilBuffer[RenderWidth * (y&0x1)], 0, RenderWidth);
+@@ -163 +163 @@
+-            StencilBuffer[MaxRenderWidth*(y&0x1) + x] = 1;
++            StencilBuffer[RenderWidth*(y&0x1) + x] = 1;
+@@ -169 +169 @@
+-                StencilBuffer[MaxRenderWidth*(y&0x1) + x] |= 0x2;
++                StencilBuffer[RenderWidth*(y&0x1) + x] |= 0x2;
+@@ -189 +189 @@
+-            StencilBuffer[MaxRenderWidth*(y&0x1) + x] = 1;
++            StencilBuffer[RenderWidth*(y&0x1) + x] = 1;
+@@ -195 +195 @@
+-                StencilBuffer[MaxRenderWidth*(y&0x1) + x] |= 0x2;
++                StencilBuffer[RenderWidth*(y&0x1) + x] |= 0x2;
+@@ -215 +215 @@
+-            StencilBuffer[MaxRenderWidth*(y&0x1) + x] = 1;
++            StencilBuffer[RenderWidth*(y&0x1) + x] = 1;
+@@ -221 +221 @@
+-                StencilBuffer[MaxRenderWidth*(y&0x1) + x] |= 0x2;
++                StencilBuffer[RenderWidth*(y&0x1) + x] |= 0x2;
+@@ -415 +415 @@
+-            u8 stencil = StencilBuffer[MaxRenderWidth*(y&0x1) + x];
++            u8 stencil = StencilBuffer[RenderWidth*(y&0x1) + x];
+@@ -511 +511 @@
+-            u8 stencil = StencilBuffer[MaxRenderWidth*(y&0x1) + x];
++            u8 stencil = StencilBuffer[RenderWidth*(y&0x1) + x];
+@@ -603 +603 @@
+-            u8 stencil = StencilBuffer[MaxRenderWidth*(y&0x1) + x];
++            u8 stencil = StencilBuffer[RenderWidth*(y&0x1) + x];
+@@ -927 +927 @@
+-    for (int x = ScanlineWidth; x < ScanlineWidth*193; x+=ScanlineWidth)
++    for (int x = ScanlineWidth; x < ScanlineWidth*(RenderHeight+1); x+=ScanlineWidth)
+@@ -937 +937 @@
+-    for (int x = ScanlineWidth*193; x < ScanlineWidth*194; x++)
++    for (int x = ScanlineWidth*(RenderHeight+1); x < ScanlineWidth*(RenderHeight+2); x++)
+@@ -989 +989 @@
+-        for (int y = 0; y < ScanlineWidth*192; y+=ScanlineWidth)
++        for (int y = 0; y < ScanlineWidth*RenderHeight; y+=ScanlineWidth)

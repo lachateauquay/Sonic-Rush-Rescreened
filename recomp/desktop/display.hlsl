@@ -12,7 +12,7 @@ SamplerState nearest : register(s0, space2);
 Texture2D image : register(t0);
 #define PARAMS register(b0)
 #endif
-cbuffer Display : PARAMS { float2 size; float pitch; float cell; float outputHeight; };
+cbuffer Display : PARAMS { float2 size; float pitch; float cell; float outputHeight; float detail; };
 
 struct Point { float4 pos : SV_Position; float2 uv : TEXCOORD0; };
 Point vertex(uint id : SV_VertexID) {
@@ -26,7 +26,8 @@ float4 pixel(Point p) : SV_Target {
 #ifdef SDL_GPU
     float3 rgb=image.SampleLevel(nearest,p.uv,0).rgb;
 #else
-    float3 rgb=image.Load(int3(min(floor(p.uv*size),size-1),0)).rgb;
+    float2 texels=size*detail;
+    float3 rgb=image.Load(int3(min(floor(p.uv*texels),texels-1),0)).rgb;
 #endif
     if(pitch>0) {
         // Same aperture as Display.java. Fixed pitches count from the lower left.

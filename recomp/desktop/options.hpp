@@ -7,7 +7,7 @@
 
 namespace desktop {
 struct Options {
-    enum { LCD, Camera, Zoom, HudSize, PipeStick, BossZoom, Volume, Stick, Reticle, Resolution, Backend, Mode, VSync, Buffer, Count };
+    enum { LCD, Camera, Zoom, HudSize, PipeStick, BossZoom, Volume, Stick, Reticle, Resolution, Backend, Mode, VSync, Buffer, Scale3D, Supersample, Count };
 #ifdef _WIN32
     static constexpr int firstRow=LCD,lastRow=Resolution;
     static constexpr int modes[][2]={
@@ -21,10 +21,10 @@ struct Options {
 #endif
     static constexpr int visibleRows=std::min(5,lastRow-firstRow+1);
     static constexpr int maxScroll=lastRow-firstRow+1-visibleRows;
-    static constexpr int counts[]={7,3,5,2,2,5,6,3,2,resolutions,3,3,2,2};
+    static constexpr int counts[]={7,3,5,2,2,5,6,3,2,resolutions,3,3,2,2,4,4};
     static constexpr const char* drivers[]={"D3D11","direct3d12","vulkan"};
     enum { Windowed, Borderless, Fullscreen };
-    static constexpr int displayBar=resolutions+3+3+2+2;
+    static constexpr int displayBar=resolutions+3+3+2+2+4+4;
     static constexpr int desktopSizeBar=displayBar+1, desktopBars=desktopSizeBar+1;
     static constexpr int displayTravel=24;
     bool displayPage=false, consumeBack=false;
@@ -33,6 +33,7 @@ struct Options {
     int volume=5,stick=0,reticle=0,hudSize=1,pipeStick=0;
     static constexpr int commonBars=7+3+5+2+2+5+6+3+2;
     int resolution=3,backend=0,mode=Windowed;
+    int scale3D=1,samples=1;
     bool vsync=false,triple=false;
     int cursor=firstRow,age=0,previous=0,notice=0;
     int steps[Count]{};
@@ -140,6 +141,11 @@ struct Options {
                 if(fscanf(f," %d",&size)==1 && unsigned(size)<2) hudSize=size;
                 int savedPipe;
                 if(fscanf(f," %d",&savedPipe)==1 && unsigned(savedPipe)<2) pipeStick=savedPipe;
+                int scale,ss;
+                if(fscanf(f," %d %d",&scale,&ss)==2 && scale>=1 && scale<=4 && ss>=1 && ss<=4) {
+                    scale3D=scale;
+                    samples=ss;
+                }
             }
         }
         fclose(f);
@@ -147,7 +153,7 @@ struct Options {
     void save(int lcd,int camera,int zoom,int bossZoom) {
         auto f=fopen("display.cfg.tmp","w");
         if(!f) { warn("CANNOT SAVE SETTINGS"); return; }
-        int bytes=fprintf(f,"v1 %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n",resolution,backend,lcd,camera,zoom,mode,int(vsync),int(triple),bossZoom,volume,stick,reticle,hudSize,pipeStick);
+        int bytes=fprintf(f,"v1 %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n",resolution,backend,lcd,camera,zoom,mode,int(vsync),int(triple),bossZoom,volume,stick,reticle,hudSize,pipeStick,scale3D,samples);
         if(fclose(f) || bytes<0 || !MoveFileExA("display.cfg.tmp","display.cfg",MOVEFILE_REPLACE_EXISTING))
             warn("CANNOT SAVE SETTINGS");
     }
@@ -401,7 +407,8 @@ struct Options {
             step=std::clamp(step+(active?1:-1),0,4);
             constexpr int nudge[]={8,5,2,1,0};
             int x=left+20+nudge[step],end=right-20;
-            int y=65+i*34;
+            // Match the 24-pixel Options pitch between the title and help strip.
+            int y=61+i*24;
             int extra=end-x-200;
             const auto* bar=barFor(row,values[row],active,true);
             if(interactive) pointerRows[i]={x,y,end,y+22};
@@ -414,7 +421,8 @@ struct Options {
         }
         const char* help[]={mode==Fullscreen?"FULLSCREEN USES DESKTOP SIZE":"CHANGE WINDOW SIZE",
                             "CHANGE GRAPHICS BACKEND","CHANGE WINDOW MODE",
-                            "SYNC TO THE MONITOR","TRIPLE CAN ADD INPUT DELAY"};
+                            "SYNC TO THE MONITOR","TRIPLE CAN ADD INPUT DELAY",
+                            "SHARPEN 3D MODELS","SMOOTH 3D EDGES"};
         const char* hint=notice>0?message:help[(displayPage?cursor:closingSelection)-Resolution];
         int hintX=left+(width-notch-textWidth(hint))/2;
         for(int y=bottom-47;y<bottom-35;y++) strip(y,left+13,right-notch-3,teal);
@@ -474,7 +482,7 @@ struct Options {
             strip(y+1,rail+inset,std::min(rail+inset+2,rail+10),0xff000000);
             strip(y+1,rail+inset+2,rail+10,0xfffbfbfb);
         }
-        int values[]={lcd,camera,(zoom+4)%5,hudSize,pipeStick,(bossZoom+4)%5,volume,stick,reticle,resolution,backend,mode,vsync,triple};
+        int values[]={lcd,camera,(zoom+4)%5,hudSize,pipeStick,(bossZoom+4)%5,volume,stick,reticle,resolution,backend,mode,vsync,triple,scale3D-1,samples-1};
         constexpr int slide[]={64,61,58,57,56};
         for(int index=scroll;index<scroll+rows;index++) {
             // Only Player Data has a complete source during the unfold.

@@ -68,3 +68,22 @@ def apply_renderer_patch(runner, name):
     if not backup.exists():
         backup.write_text(upstream, encoding="utf8", newline="\n")
     target.write_text(result, encoding="utf8", newline="\n")
+
+
+def apply_display_patches(runner):
+    """Extend only the desktop copies of the already verified title renderers."""
+    # Scope the diffs to the relevant functions so the shared patches and
+    # the Android sources stay independent of Windows presentation.
+    for name, anchor in (
+        ("gpu2d", "    job.pc_raster = direct_3d"),
+        ("GPU3D_Soft", "    static constexpr int ScanlineWidth ="),
+        ("GPU3D-soft-frame", "void SoftRenderer::RenderShadowMaskScanline("),
+    ):
+        target = runner / MANIFEST[name][0]
+        source = target.read_text(encoding="utf8")
+        if source.count(anchor) != 1:
+            raise ValueError(f"Review the desktop renderer patch for {name}")
+        start = source.index(anchor)
+        diff = (PATCHES / f"display-{name}.patch").read_text(encoding="utf8")
+        result = source[:start] + apply_diff(source[start:], diff)
+        target.write_text(result, encoding="utf8", newline="\n")

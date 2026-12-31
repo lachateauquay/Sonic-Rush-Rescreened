@@ -18,6 +18,7 @@ recomp/check_margins.py recomp/test_cartridge.py recomp/test_animation.py recomp
 recomp/desktop/build.py recomp/desktop/gpu_sdk.py recomp/desktop/metadata.py recomp/desktop/windows.cpp
 recomp/desktop/KEYMAP.md recomp/desktop/display.hlsl recomp/desktop/display.hpp recomp/desktop/layout.hpp
 recomp/desktop/mouse.hpp recomp/desktop/test_mouse.py
+recomp/desktop/quality.hpp recomp/desktop/detail_raster.inc recomp/desktop/detail_output.inc
 recomp/desktop/modern.hpp recomp/desktop/options.hpp recomp/desktop/shaders.cpp
 recomp/desktop/sound.hpp recomp/desktop/controller.hpp
 recomp/AndroidManifest.xml recomp/android.map recomp/compute.cpp recomp/bridge.cpp

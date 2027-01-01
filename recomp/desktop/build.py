@@ -16,7 +16,7 @@ mode.add_argument("--pgo", choices=("generate", "use"),
                   help="instrument or optimize the MinGW runner")
 parser.add_argument("--output", type=Path, help="use the same build directory for both PGO phases")
 parser.add_argument("--pgo-arm9-hot-bank", action="store_true",
-                    help="also profile the sampled ARM9 coverage bank for an explicit GCC trial")
+                    help="also profile the ARM9 functions for an explicit GCC trial")
 parser.add_argument("--configure-only", action="store_true", help="prepare the build graph without compiling")
 args = parser.parse_args()
 if args.pgo_arm9_hot_bank and args.pgo not in ("generate", "use"):
@@ -39,7 +39,7 @@ if args.pgo == "use" and not any(out.rglob("*.gcda")):
     parser.error("Train the instrumented executable before using its profile")
 src = out / "nds/runner"
 base = host / "nds/runner"
-for folder in ["cmake", "external", "generated", "vendor", "bios", "recompiler", "runner"]:
+for folder in ["cmake", "external", "generated", "vendor", "bios", "recompiler", "runner", "launcher"]:
     shutil.copytree(host / "nds" / folder, out / "nds" / folder, dirs_exist_ok=True)
 # Android replaces GL buffer layouts and readback with GLES-specific code.
 # Restore the pinned desktop sources while preserving the shared geometry hooks.
@@ -73,30 +73,25 @@ sdl = prepare(out, here)
 # Keep the upstream interactive SDL frontend disabled. Only ComputeHost needs SDL.
 set_property(SOURCE src/frontend.cpp APPEND PROPERTY COMPILE_OPTIONS "-UNDS_HAVE_SDL3")
 set_property(SOURCE vendor/melonds/GPU3D.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "{root.as_posix()}/shaders")
-target_sources(nds_runner PRIVATE "{out.as_posix()}/game-icon.obj" src/sonic_diag_log.cpp "{here.parent.as_posix()}/menu_composer.cpp" "{here.as_posix()}/windows.cpp")
+target_sources(nds_runner PRIVATE "{out.as_posix()}/game-icon.obj" src/sonic_diag_log.cpp "{here.parent.as_posix()}/rush_hooks.cpp" "{here.parent.as_posix()}/menu_composer.cpp" "{here.as_posix()}/windows.cpp")
 target_sources(nds_runner PRIVATE "{here.as_posix()}/pgo.cpp")
 set_property(SOURCE "{here.as_posix()}/pgo.cpp" APPEND PROPERTY COMPILE_OPTIONS -fno-profile-generate -fno-profile-use)
 target_include_directories(nds_runner PRIVATE "{out.as_posix()}" "{sdl.as_posix()}/include" "{here.parent.as_posix()}")
 target_link_libraries(nds_runner PRIVATE winmm gdi32 user32 xinput9_1_0 d3d11 dxgi ole32 uuid "{sdl.as_posix()}/lib/libSDL3.dll.a")
-target_compile_definitions(nds_runner PRIVATE NOMINMAX)
+target_compile_definitions(nds_runner PRIVATE NOMINMAX RUSH_FUNCTION_BUNDLE=${{_bundle}})
+target_include_directories(nds_runner PRIVATE "${{NDS_FUNCTION_NATIVE_DIR}}")
 if(NDS_PGO_MODE STREQUAL "GENERATE")
     set_property(SOURCE "{here.as_posix()}/pgo.cpp" APPEND PROPERTY COMPILE_DEFINITIONS RUSH_GCC_TRAIN)
 elseif(NDS_PGO_MODE STREQUAL "USE")
     target_compile_options(nds_runner PRIVATE -Werror=missing-profile)
 endif()
 if(RUSH_PGO_ARM9_HOT_BANK)
-    set(hot_bank "${{NDS_TITLE_BANK_DIR}}/sonic_arm9_main_coverage_00.c")
-    get_target_property(bank_sources nds_banks SOURCES)
-    if(NOT hot_bank IN_LIST bank_sources)
-        message(FATAL_ERROR "Expected the pinned ARM9 coverage bank")
-    endif()
+    # This optional training pass now covers the ARM9 function library.
     if(NDS_PGO_MODE STREQUAL "GENERATE")
-        set_property(SOURCE "${{hot_bank}}" APPEND PROPERTY
-            COMPILE_OPTIONS -fprofile-generate -fprofile-update=atomic)
+        target_compile_options(nds_functions PRIVATE -fprofile-generate -fprofile-update=atomic)
     else()
-        set_property(SOURCE "${{hot_bank}}" APPEND PROPERTY
-            COMPILE_OPTIONS -fprofile-use -fprofile-correction -fprofile-partial-training
-                -Werror=missing-profile -Werror=coverage-mismatch)
+        target_compile_options(nds_functions PRIVATE -fprofile-use -fprofile-correction
+            -fprofile-partial-training -Werror=missing-profile -Werror=coverage-mismatch)
     endif()
 endif()
 target_link_options(nds_runner PRIVATE -mwindows -static -Wl,--stack,16777216)
@@ -107,7 +102,8 @@ subprocess.run([compiler, out/"display.inc"], check=True)
 flags = dict(CMAKE_BUILD_TYPE="Release", NDS_BOOTSTRAP_FIRMWARE="ON",
              RUSH_PGO_ARM9_HOT_BANK="ON" if args.pgo_arm9_hot_bank else "OFF",
              NDS_PGO_MODE=(args.pgo or "off").upper(),
-             NDS_ENABLE_COMPUTE_RENDERER="ON", NDS_SDL_BACKEND="SDL3", SDL3_DIR=sdl/"lib/cmake/SDL3",
+             NDS_ENABLE_COMPUTE_RENDERER="ON", NDS_ACCELERATED_RENDERER="COMPUTE",
+             NDS_BUILD_PROFILE="release", NDS_FUNCTION_NATIVE_DIR=host/"functions", NDS_SDL_BACKEND="SDL3", SDL3_DIR=sdl/"lib/cmake/SDL3",
              NDSRECOMP_COMPILE_JOBS=16, NDSRECOMP_COMPILER_CACHE="OFF", CMAKE_POLICY_VERSION_MINIMUM="3.5",
              CMAKE_C_FLAGS_RELEASE="-O1 -DNDEBUG", NDSRECOMP_TOMLPP_HEADER=root/"deps/toml.hpp",
              NDS_RECOMP_UI_ROOT=host/"ui", NDS_TITLE_BANK_DIR=host/"title-banks",

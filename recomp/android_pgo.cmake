@@ -16,6 +16,7 @@ set_property(SOURCE "${CMAKE_CURRENT_LIST_DIR}/android_profile.cpp" APPEND PROPE
 
 if(RUSH_ANDROID_PGO_TRAIN)
     target_compile_options(nds_banks PRIVATE -fprofile-generate)
+    target_compile_options(nds_functions PRIVATE -fprofile-generate)
     target_compile_options(nds_runner PRIVATE -fprofile-generate -fprofile-update=atomic)
     target_compile_definitions(nds_runner PRIVATE RUSH_ANDROID_PGO_TRAIN=1)
     target_link_options(nds_runner PRIVATE -fprofile-generate)
@@ -25,14 +26,18 @@ else()
     endif()
     target_compile_options(nds_banks PRIVATE
         "-fprofile-use=${RUSH_ANDROID_PGO_PROFILE}" -fomit-frame-pointer)
+    target_compile_options(nds_functions PRIVATE
+        "-fprofile-use=${RUSH_ANDROID_PGO_PROFILE}" -fomit-frame-pointer)
     target_compile_options(nds_runner PRIVATE "-fprofile-use=${RUSH_ANDROID_PGO_PROFILE}")
     if(CMAKE_ANDROID_ARCH_ABI STREQUAL "arm64-v8a")
         target_compile_options(nds_banks PRIVATE -fsplit-machine-functions)
+        target_compile_options(nds_functions PRIVATE -fsplit-machine-functions)
         target_compile_options(nds_runner PRIVATE -fsplit-machine-functions)
     endif()
     # The profile contents affect compilation even if the path stays the same.
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${RUSH_ANDROID_PGO_PROFILE}")
     file(SHA256 "${RUSH_ANDROID_PGO_PROFILE}" rush_pgo_digest)
     target_compile_definitions(nds_banks PRIVATE "RUSH_ANDROID_PGO_DIGEST=${rush_pgo_digest}")
+    target_compile_definitions(nds_functions PRIVATE "RUSH_ANDROID_PGO_DIGEST=${rush_pgo_digest}")
     target_compile_definitions(nds_runner PRIVATE "RUSH_ANDROID_PGO_DIGEST=${rush_pgo_digest}")
 endif()

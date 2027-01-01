@@ -1,6 +1,6 @@
 --- a/vendor/melonds/GPU3D.h
 +++ b/vendor/melonds/GPU3D.h
-@@ -21,6 +21,7 @@
+@@ -22,6 +22,7 @@
  
  #include <array>
  #include <memory>
@@ -8,15 +8,18 @@
  
  #include "Savestate.h"
  #include "FIFO.h"
-@@ -107,6 +108,7 @@
+@@ -109,6 +110,10 @@
      void VCount144(GPU& gpu) noexcept;
      void VBlank() noexcept;
      void VCount215(GPU& gpu) noexcept;
++    void ShadeRushVertex() noexcept { CalculateLighting(); }
++    void ProjectRushVertex(Vertex* vertextrans) const noexcept;
++    void SubmitRushPolygon() noexcept { SubmitPolygon(); }
 +    GPU3D& DrawingGeometry() noexcept { return ArenaProjection && ArenaProjectionActive ? *ArenaProjection : *this; }
  
      void RestartFrame(GPU& gpu) noexcept;
      void Stop(const GPU& gpu) noexcept;
-@@ -142,6 +144,30 @@
+@@ -150,6 +155,30 @@
      void Write32(u32 addr, u32 val) noexcept;
      void Blit(const GPU& gpu) noexcept;
  private:

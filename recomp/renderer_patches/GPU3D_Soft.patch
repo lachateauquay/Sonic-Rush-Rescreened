@@ -1,6 +1,6 @@
 --- a/vendor/melonds/GPU3D_Soft.h
 +++ b/vendor/melonds/GPU3D_Soft.h
-@@ -46,6 +46,13 @@
+@@ -47,6 +47,13 @@
      void SetupRenderThread(GPU& gpu);
      void EnableRenderThread();
      void StopRenderThread();
@@ -14,7 +14,7 @@
  private:
      friend void GPU3D::DoSavestate(Savestate* file) noexcept;
      // Notes on the interpolator:
-@@ -132,7 +139,7 @@
+@@ -133,7 +140,7 @@
          {
              x -= x0;
              this->x = x;

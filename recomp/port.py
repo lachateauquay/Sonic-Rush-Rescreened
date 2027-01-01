@@ -6,9 +6,12 @@ from host_network import configure as configure_network
 cmake.write_text(configure_network(runner,s))
 (runner/'Rush05Runner.cmake').write_text('target_link_libraries(nds_runner PRIVATE log android aaudio)\n')
 with (runner/'Rush05Runner.cmake').open('a') as f:
-    sources = ("menu_composer.cpp", "bridge.cpp", "android_profile.cpp")
+    sources = ("rush_hooks.cpp", "menu_composer.cpp", "bridge.cpp", "android_profile.cpp")
     files = " ".join(f'"{Path("recomp", name).resolve().as_posix()}"' for name in sources)
     f.write(f'target_sources(nds_runner PRIVATE src/sonic_diag_log.cpp {files})\n')
+with (runner/'Rush05Runner.cmake').open('a') as f:
+    f.write('target_compile_definitions(nds_runner PRIVATE RUSH_FUNCTION_BUNDLE=${_bundle})\n')
+    f.write('target_include_directories(nds_runner PRIVATE "${NDS_FUNCTION_NATIVE_DIR}")\n')
 main=runner/'src/main.cpp'
 s=main.read_text()
 s=s.replace('debug_pump_start(port);','').replace('debug_pump_stop();','')

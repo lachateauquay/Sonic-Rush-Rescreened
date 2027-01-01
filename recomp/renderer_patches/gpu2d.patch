@@ -1,6 +1,9 @@
 --- a/src/gpu2d.cpp
 +++ b/src/gpu2d.cpp
-@@ -1,3 +1,11 @@
+@@ -2,6 +2,14 @@
+ #include "single_view.h"
+ #endif
+ #include "display_limits.h"
 +void android_finish_scanout();
 +#include "margins.hpp"
 +#include "framing.hpp"
@@ -12,7 +15,7 @@
  #include "sonic_diag_log.h"
  #include "gpu2d.h"
  #include "sonic_lcd_routing.h"
-@@ -113,6 +121,9 @@
+@@ -121,6 +129,9 @@
      uint8_t order = 0; // equal-priority order: OBJ, BG0, BG1, BG2, BG3
      bool valid = false;
      uint8_t alpha5 = 0; // 3D-layer pixel: its 5-bit alpha 1..31 (0 = not 3D)
@@ -22,7 +25,7 @@
  };
  
  std::array<Unit,2> g_unit{};
-@@ -170,6 +181,28 @@
+@@ -181,6 +192,28 @@
  struct SonicWorldMap {
      std::array<uint8_t, kSonicMapWidth * kSonicMapHeight * 2> tiles{};
      int first_column = 0;
@@ -51,7 +54,7 @@
  
      uint16_t entry(int x, int y) const {
          const size_t offset = (y * kSonicMapWidth + x) * 2u;
-@@ -920,6 +953,8 @@
+@@ -959,6 +992,8 @@
      const int64_t step_x = resample
          ? sonic_affine_step(frame_transform ? stage_layer->frame_pa : u.pa[affine], width) : 0;
      const int64_t step_y = resample && !frame_transform ? sonic_affine_step(u.pc[affine], width) : 0;
@@ -60,7 +63,7 @@
      int64_t scaled_x = int64_t{line_x} * kSonicAffineFraction + step_x * stage_crop;
      int64_t scaled_y = int64_t{line_y} * kSonicAffineFraction + step_y * stage_crop;
      const auto sample_column = [&](int x) {
-@@ -1064,25 +1099,47 @@
+@@ -1146,24 +1181,44 @@
      if (!line[x].valid || p.priority <= line[x].priority) line[x]=p;
  }
  
@@ -86,9 +89,12 @@
                       const NdsVramRendererView& vram,
                       uint8_t* obj_window = nullptr, bool expand_affine = false,
                       int boost_margin = -1, int object_origin = 0,
--                     int map_right = 256) {
+-                     int map_right = 256,
 +                     int map_right = 256, int slots = 128, Pixel* actors = nullptr, bool pause_hud = false, const uint8_t* managed = nullptr, int results_shift = 0, bool mapControl = false,
-+                     const rescreened::OamSlots* candidates = nullptr) {
++                     const rescreened::OamSlots* candidates = nullptr,
+                      int hud_anchor = -1, int hud_center_width = -1, bool world_objects = false) {
+     const bool anchor=hud_anchor<0?g_adaptive_hud_anchor:hud_anchor!=0;
+     const int center_width=hud_center_width<0?g_adaptive_hud_center_width:hud_center_width;
      std::fill_n(out, out_width, Pixel{});
 +    if (actors) std::fill_n(actors, out_width, Pixel{});
      if (obj_window) std::fill_n(obj_window, out_width, 0u);
@@ -104,6 +110,12 @@
 +    for (int n=candidates ? active.takeLast() : slots-1; n>=0;
 +         n=candidates ? active.takeLast() : n-1) {
              const uint16_t a0=view16(oam,oam_base+n*8), a1=view16(oam,oam_base+n*8+2), a2=view16(oam,oam_base+n*8+4);
+ #ifdef NDS_SINGLE_SCREEN
+             if (out_width>256 && single_view::mode==single_view::Mode::Top &&
+@@ -1171,9 +1226,11 @@
+             if (single_view::mode==single_view::Mode::Bottom &&
+                 single_view::hide_object(engine,a0,a1,a2)) continue;
+ #endif
 +            if(mapControl && map_corner(a0,a1,a2)) continue;
 +            if(managed && managed[n]==8) continue;
              const int priority=(a2>>10)&3;
@@ -113,32 +125,32 @@
              const bool affine=a0&0x0100u;
              if (!affine && (a0&0x0200u)) continue;
              int bw=w,bh=h;
-@@ -1108,6 +1165,24 @@
+@@ -1200,6 +1257,24 @@
              const bool hud_counter = hud_palette && hud_x >= -12 && hud_x <= 63 &&
                  (hud_y <= 15 || (hud_y >= 162 && hud_y <= 191));
              const bool left_hud = hud_meter || hud_counter;
 +            // Classify whole sprites before clipping or affine expansion.
-+            uint8_t anchor=0;
++            uint8_t object_anchor=0;
 +            const bool worldPrompt=managed && managed[n]==5;
-+            if(worldPrompt) anchor=0; // SwingSky overlaps the timer at its apex
-+            else if(managed && managed[n]==2) anchor=8; // bottom-centre reward
-+            else if(managed && managed[n]==3) anchor=11; // title card Go!
-+            else if(managed && managed[n]==6) anchor=9; // Demo Play
-+            else if(managed && managed[n]==7) anchor=10; // Press Start
-+            else if(managed && managed[n]==4) anchor=7; // enemy room label and digits
++            if(worldPrompt) object_anchor=0; // SwingSky overlaps the timer at its apex
++            else if(managed && managed[n]==2) object_anchor=8; // bottom-centre reward
++            else if(managed && managed[n]==3) object_anchor=11; // title card Go!
++            else if(managed && managed[n]==6) object_anchor=9; // Demo Play
++            else if(managed && managed[n]==7) object_anchor=10; // Press Start
++            else if(managed && managed[n]==4) object_anchor=7; // enemy room label and digits
 +            else if(priority==0 && (a2>>12)==1) {
 +                // Hud_DrawTensionGauge stacks 32x8 strips up from y=170.
 +                // The last unscaled strip overlaps the lives counter's Y band.
-+                if(w==32 && h==8 && std::abs(hud_x-1)<=8 && hud_y>=18 && hud_y<170) anchor=5;
-+                else if(hud_y<18) anchor=hud_x<64 ? 2 : hud_x<192 ? 3 : 4;
-+                else if(hud_x<64) anchor=hud_y>=162 ? 6 : 5;
-+                else if(pause_hud && hud_x<192) anchor=12; // centered dialog
++                if(w==32 && h==8 && std::abs(hud_x-1)<=8 && hud_y>=18 && hud_y<170) object_anchor=5;
++                else if(hud_y<18) object_anchor=hud_x<64 ? 2 : hud_x<192 ? 3 : 4;
++                else if(hud_x<64) object_anchor=hud_y>=162 ? 6 : 5;
++                else if(pause_hud && hud_x<192) object_anchor=12; // centered dialog
 +            }
 +
              const bool scaled = expand_affine && affine && !left_hud;
              const auto ceil_div = [](int position, int divisor) {
                  return position > 0 ? (position + divisor - 1) / divisor : position / divisor;
-@@ -1142,6 +1217,9 @@
+@@ -1234,6 +1309,9 @@
                      output_sx = sx + extra;
                  }
              }
@@ -148,16 +160,16 @@
              if (output_sx <= -output_bw || output_sx >= out_width) continue;
              const int mode=(a0>>10)&3;
              if (mode==2 && !obj_window) continue;
-@@ -1181,6 +1259,8 @@
+@@ -1273,6 +1351,8 @@
                  const int dx_end=output_sx+bw>out_width
                      ? out_width-output_sx:bw;
                  Pixel p{0,0x10u,alpha,static_cast<uint8_t>(priority),0,true};
-+                p.hud=anchor;
++                p.hud=object_anchor;
 +                p.managed=managed && managed[n] && !worldPrompt; p.slot=n;
                  while(dx<dx_end){
                      const int px=hflip?w-1-dx:dx;
                      const int tile_left=hflip?(px&7)+1:8-(px&7);
-@@ -1196,7 +1276,7 @@
+@@ -1288,7 +1368,7 @@
                              if(use_extpal)color=static_cast<uint16_t>(nds_vram_read_obj_extpal(engine,extpal_base+(index<<1),2));
                              else color=view16(palette,pal_base+(index<<1));
                              p.color=rgb6(color);
@@ -166,7 +178,7 @@
                          }
                      }else{
                          const uint32_t addr=(tile_index<<5)+((py&7)<<2)+((px>>3)<<5);
-@@ -1206,7 +1286,7 @@
+@@ -1298,7 +1378,7 @@
                              const uint8_t index=(rowbits>>((pxk&7)*4))&0xFu;
                              if(!index)continue;
                              p.color=rgb6(view16(palette,pal16+(index<<1)));
@@ -175,11 +187,11 @@
                          }
                      }
                      dx+=run;
-@@ -1280,8 +1360,10 @@
+@@ -1372,8 +1452,10 @@
                  }
                  Pixel p{rgb6(color), 0x10u, alpha,
                          static_cast<uint8_t>(priority), 0, true};
-+                p.hud=anchor;
++                p.hud=object_anchor;
 +                p.managed=managed && managed[n] && !worldPrompt; p.slot=n;
                  if(mode==3)p.alpha=static_cast<uint8_t>(std::min(16u,((a2>>12)&0xFu)+1u));
 -                put_obj(out,out_width,screen_x,p);
@@ -187,7 +199,7 @@
              }
      }
  }
-@@ -1323,7 +1405,25 @@
+@@ -1415,7 +1497,25 @@
  // memory views; it never reads g_unit and never mutates guest state. The
  // scheduler thread owns the latch (and therefore the affine accumulators and
  // the DISPCAPCNT enable latch). See docs/device_work_parallelization.md.
@@ -211,9 +223,9 @@
 +    uint32_t *command=nullptr, *aux=nullptr;
 +
      std::array<BgLine, 4> bg_lines{};
+     std::array<HudGapLine, 4> gap_lines{};
      std::array<uint32_t, 256> comp6{};
-     std::array<Pixel, kMaxAdaptiveWidth> wide_obj{};
-@@ -1348,6 +1448,8 @@
+@@ -1443,6 +1543,8 @@
      Unit unit[2]{};
      const uint8_t* palette[2]{};
      const uint8_t* oam[2]{};
@@ -222,7 +234,7 @@
      const NdsVramRendererView* vram[2]{};
      // Owned copy: GPU3D::GetLine returns a pointer into shared scratch that is
      // valid only until the next call, and SoftRenderer::GetLine consumes
-@@ -1460,11 +1562,14 @@
+@@ -1564,11 +1666,14 @@
  // This is the general-path twin of the dst-direct fast paths in
  // render_engine_line, which carry the same layer/priority/blend rules but
  // skip the 3D layer and the 6-bit intermediate.
@@ -237,7 +249,7 @@
                     int width = 256, bool reuse_backgrounds = false,
                     NdsSonicPanorama panorama = NdsSonicPanorama::None,
                     bool options_front = false, int visible_width = 256,
-@@ -1476,6 +1581,9 @@
+@@ -1580,6 +1685,9 @@
      const int crop = (width - visible_width) / 2;
      // The Tails art and touch-screen controls are on different engines,
      // so their object coordinates have different origins in the shared scene.
@@ -247,7 +259,7 @@
      int object_origin = 0;
      if (panorama == NdsSonicPanorama::Options)
          object_origin = options_front ? (width + visible_width) / 2 - 256 : crop - 127;
-@@ -1497,7 +1605,12 @@
+@@ -1601,7 +1709,12 @@
          const int map_right = panorama == NdsSonicPanorama::WorldMap && engine == 0 &&
              !(u.dispcnt & 0x0600u) ? 256 + (visible_width - 256 + 1) / 2 : 256;
          render_obj_line(u, engine, y, obj, width, oam, palette, vram,
@@ -261,7 +273,7 @@
      }
      if (profiling()) {
          sc.obj_ns += static_cast<uint64_t>(
-@@ -1509,6 +1622,8 @@
+@@ -1613,6 +1726,8 @@
      std::array<BgLine, 4>& bg_lines = sc.bg_lines;
      size_t bg_count = 0;
      int active_bgs[4];
@@ -270,7 +282,7 @@
      uint8_t active_mask = bg_active_mask(u, bg0_3d);
      if (panorama == NdsSonicPanorama::Options)
          active_mask &= options_front ? 0x03u : 0x0cu;
-@@ -1619,7 +1734,7 @@
+@@ -1723,7 +1838,7 @@
                  bool flat = true;
                  for (int n = 1; n < 6; ++n)
                      flat &= same_obj(object, obj[overscan + edge + n * step]);
@@ -279,7 +291,7 @@
              }
              for (size_t i = 0; i < bg_count; ++i) {
                  const auto& line = bg_lines[i];
-@@ -1693,6 +1808,8 @@
+@@ -1797,6 +1912,8 @@
              int column = span[i] ? x : scene || (bg == 0 && fixed_bg0) ? hud_x : guest_x;
              if (!(window_mask & (1u << bg))) continue;
              const BgLine& l = bg_lines[i];
@@ -288,7 +300,7 @@
              if (engine == 0 && panorama == NdsSonicPanorama::Special && bg == 2 && outside) {
                  // BG2 includes both the centered touch panel and its striped
                  // backing. Extend only the row's backing, without wrapping
-@@ -1777,16 +1894,87 @@
+@@ -1881,16 +1998,87 @@
              layers->below[offset + 1] = meta(below);
          }
          if (bg0_3d && line3d && (window_mask & 0x01u) && !sky_extension) {
@@ -380,8 +392,41 @@
      }
  }
  
-@@ -1915,7 +2103,11 @@
-            (job.unit[engine].dispcnt & 0x80u);
+@@ -2043,7 +2231,7 @@
+             dst[x]=nds_gpu2d_pack_direct_pixel(p.color,p.priority,p.alpha,p.valid,mask);
+         }
+     };
+-    render_obj_line(u,0,job.y,sc.obj.data(),NativeWidth,job.oam[0],job.palette[0],*job.vram[0],sc.obj_window.data(),false,-1,0,256,0,job.survivor_center_width);
++    render_obj_line(u,0,job.y,sc.obj.data(),NativeWidth,job.oam[0],job.palette[0],*job.vram[0],sc.obj_window.data(),false,-1,0,256,128,nullptr,false,nullptr,0,false,nullptr,0,job.survivor_center_width);
+     auto* native=frame.native_objects.data()+job.y*NativeWidth;
+     pack(NativeWidth,sc.obj.data(),sc.obj_window.data(),false,native);
+     auto* wide=frame.wide_objects.data()+job.y*MaxWidth;
+@@ -2053,7 +2241,7 @@
+         std::copy_n(native,NativeWidth,wide+extra);
+     } else if(width==NativeWidth)std::copy_n(native,NativeWidth,wide);
+     else {
+-        render_obj_line(u,0,job.y,sc.survivor_obj.data(),width,job.oam[0],job.palette[0],*job.vram[0],sc.survivor_window.data(),false,-1,0,256,job.survivor_anchor,job.survivor_center_width);
++        render_obj_line(u,0,job.y,sc.survivor_obj.data(),width,job.oam[0],job.palette[0],*job.vram[0],sc.survivor_window.data(),false,-1,0,256,128,nullptr,false,nullptr,0,false,nullptr,job.survivor_anchor,job.survivor_center_width);
+         pack(width,sc.survivor_obj.data(),sc.survivor_window.data(),true,wide);
+     }
+ }
+@@ -2080,7 +2268,7 @@
+             :HudGapLine{};
+         ++count;
+     }
+-    render_obj_line(u,0,job.y,sc.obj.data(),256,oam,palette,vram,sc.obj_window.data(),false,-1,0,256,0,job.survivor_center_width);
++    render_obj_line(u,0,job.y,sc.obj.data(),256,oam,palette,vram,sc.obj_window.data(),false,-1,0,256,128,nullptr,false,nullptr,0,false,nullptr,0,job.survivor_center_width);
+     const Pixel backdrop{rgb6(view16(palette,0)),0x20u,0,4,5,true};
+     const NdsGpu2dWindowState windows{u.dispcnt,u.win};
+     auto select=[&](unsigned x,unsigned out_width,const Pixel* objects,const uint8_t* object_window,bool wide,uint32_t* dst) {
+@@ -2121,12 +2309,16 @@
+         std::copy_n(native,NativeWidth*4,wide+extra*4);
+     } else if(width==256)std::copy_n(native,NativeWidth*4,wide);
+     else {
+-        render_obj_line(u,0,job.y,sc.survivor_obj.data(),width,oam,palette,vram,sc.survivor_window.data(),false,-1,0,256,job.survivor_anchor,job.survivor_center_width);
++        render_obj_line(u,0,job.y,sc.survivor_obj.data(),width,oam,palette,vram,sc.survivor_window.data(),false,-1,0,256,128,nullptr,false,nullptr,0,false,nullptr,job.survivor_anchor,job.survivor_center_width);
+         for(unsigned x=0;x<width;++x)select(x,width,sc.survivor_obj.data(),sc.survivor_window.data(),true,wide+x*4);
+     }
  }
  
 +#include "world.inc"
@@ -392,7 +437,7 @@
      const Unit& u = job.unit[engine];
      const int y = job.y;
      Frame& fb = g_fb[job.buffer][job.screen[engine]];
-@@ -1938,7 +2130,7 @@
+@@ -2152,7 +2344,7 @@
          mode == 1u && (u.bgcnt[2] & 0xfffcu) == 0x0810u && (u.dispcnt & 0x0400u);
      uint32_t* const foreground = menu
          ? g_menu_foreground[job.buffer].data() + y * 256 : nullptr;
@@ -401,7 +446,7 @@
          // General path: mirror melonDS DrawScanline ordering â€” composite
          // (when the display or capture consumes it), display-mode mux,
          // capture, master brightness on every mode except screen-off.
-@@ -1946,11 +2138,18 @@
+@@ -2160,11 +2352,18 @@
          std::array<uint32_t, 256>& comp6 = sc.comp6;
          const bool need_comp =
              mode == 1u || (cap && !(u.capture & 0x01000000u));
@@ -421,7 +466,7 @@
          const uint32_t mbmode = u.master_bright >> 14;
          const uint32_t mb = std::min<uint32_t>(16, u.master_bright & 0x1Fu);
          auto bright = [&](uint32_t c6) {
-@@ -1958,6 +2157,14 @@
+@@ -2172,6 +2371,14 @@
              if (mbmode == 2u) return darken(c6, mb, 15u);
              return c6;
          };
@@ -436,7 +481,7 @@
          if (mode == 0u) {
              std::fill_n(dst, 256, 0xFFFFFFFFu);
          } else if (mode == 1u) {
-@@ -1977,6 +2184,14 @@
+@@ -2196,6 +2403,14 @@
              std::fill_n(dst, 256, to_rgb32(bright(0u)));
          }
          if (map_hud) {
@@ -451,7 +496,7 @@
              auto& frame = g_sonic_world_map_hud[job.buffer];
              auto* const stats = frame.stats.data() + y * 256;
              auto* const guide = frame.guide.data() + y * 256;
-@@ -1990,15 +2205,20 @@
+@@ -2209,15 +2424,20 @@
              for (int x = 0; x < 256; ++x) {
                  const auto text = bubble ? bubble->color[x] : 0u;
                  const auto portrait = tails ? tails->color[x] : 0u;
@@ -475,7 +520,7 @@
                  }
              }
              frame.rows[y] = true;
-@@ -2016,7 +2236,8 @@
+@@ -2235,7 +2455,8 @@
      std::array<Pixel,256>& obj = sc.obj;
      const auto obj_start = profiling() ? std::chrono::steady_clock::now()
                                         : std::chrono::steady_clock::time_point{};
@@ -485,7 +530,7 @@
      if (profiling()) {
          sc.obj_ns += static_cast<uint64_t>(
              std::chrono::duration_cast<std::chrono::nanoseconds>(
-@@ -2637,7 +2858,12 @@
+@@ -2856,7 +3077,12 @@
      }
  }
  
@@ -499,7 +544,7 @@
      const bool engine_a_on_top = (nds_powercontrol9() & 0x8000u) != 0;
      job.y = y;
      job.buffer = static_cast<uint32_t>(g_front ^ 1);
-@@ -2670,11 +2896,14 @@
+@@ -2889,11 +3115,14 @@
      g_present_main_route.record(job.buffer,g_unit[0].dispcnt,engine_a_on_top);
      job.direct_class = static_cast<uint8_t>(g_direct_frame_class);
      job.direct_extra_bg_mask = g_direct_extra_bg_mask;
@@ -514,7 +559,7 @@
          job.vram[e] = nds_vram_renderer_view(e);
      }
      if (job.panorama.mode == NdsSonicPanorama::Fixed &&
-@@ -2769,6 +2998,8 @@
+@@ -3055,6 +3284,8 @@
              std::copy_n(config, 4, g_pc_wide_layers[job.buffer].scanlines.data() + y * 4);
      }
  
@@ -523,7 +568,7 @@
      // The 3D line and the wide-3D snapshot are pulled here, in scanline order,
      // under exactly the condition the inline render used: GPU3D::GetLine writes
      // a single shared scratch buffer and SoftRenderer::GetLine consumes
-@@ -2846,7 +3077,7 @@
+@@ -3190,7 +3421,7 @@
      compose_line6(0, job.y, u, job.palette[0], job.oam[0], *job.vram[0],
                    line3d, job.bg0_3d, sc.wide_comp6.data(), sc,
                    job.pc_raster ? &g_pc_wide_layers[job.buffer] : nullptr, nullptr, 0,
@@ -532,7 +577,7 @@
                    nullptr, job.terrain, job.panorama.hud_inset);
      const uint32_t mode = u.master_bright >> 14;
      const uint32_t intensity = std::min<uint32_t>(16, u.master_bright & 31u);
-@@ -2859,11 +3090,13 @@
+@@ -3203,11 +3434,13 @@
      }
  }
  
@@ -547,7 +592,7 @@
      const int crop = (width - frame.width) / 2;
      auto* dst = g_sonic_panorama_pixels[job.buffer][lcd].data() + job.y * frame.width;
      const auto& u = job.unit[engine];
-@@ -2900,13 +3133,39 @@
+@@ -3244,13 +3477,39 @@
          return;
      }
      const bool bg0 = engine == 0 && job.bg0_3d;
@@ -593,7 +638,7 @@
      const unsigned mode = u.master_bright >> 14;
      const unsigned intensity = std::min<unsigned>(16u, u.master_bright & 31u);
      for (int x = 0; x < frame.width; ++x) {
-@@ -2914,9 +3173,38 @@
+@@ -3258,9 +3517,38 @@
          if (mode == 1u) color = brighten(color, intensity, 0u);
          if (mode == 2u) color = darken(color, intensity, 15u);
          dst[x] = options_front && !alpha[x + crop] ? 0u : to_rgb32(color);
@@ -634,8 +679,8 @@
 +}
  void render_line_job(LineJob& job, LineScratch& sc) {
      if (!profiling()) {
-         if (job.engine_active[0]) render_engine_line(job, 0, sc);
-@@ -2994,6 +3282,7 @@
+         if (job.direct_pixels) render_direct_window_line(job);
+@@ -3342,6 +3630,7 @@
      std::atomic<uint64_t> head{0};
      std::atomic<uint64_t> claim{0};
      std::atomic<uint64_t> done{0};
@@ -643,7 +688,7 @@
      std::atomic<bool> stop{false};
      std::mutex m;
      std::condition_variable work_cv;
-@@ -3011,6 +3300,7 @@
+@@ -3359,6 +3648,7 @@
  uint64_t g_fence_drains[NDS_GPU2D_FENCE_CAUSE_COUNT] = {};
  uint64_t g_fenced_lines[NDS_GPU2D_FENCE_CAUSE_COUNT] = {};
  uint64_t g_fence_wait_ns = 0;
@@ -651,7 +696,7 @@
  uint64_t g_fence_helped_lines = 0;
  uint64_t g_staged_captures = 0;
  // Banks holding a staged, not-yet-applied capture write.
-@@ -3018,6 +3308,14 @@
+@@ -3366,6 +3656,14 @@
  // Next ring index whose staged capture has still to be applied.
  uint64_t g_capture_apply_index = 0;
  
@@ -666,7 +711,7 @@
  void worker_main(Pool* pool, LineScratch* sc) {
      // Registered with the always-on host sampler so that emu-thread time spent
      // WAITING on this pool is attributable to the pool's own host symbols
-@@ -3053,12 +3351,13 @@
+@@ -3401,12 +3699,13 @@
                  pool->work_cv.wait_for(lock, std::chrono::milliseconds(2));
          }
          if (!have) continue;
@@ -685,7 +730,7 @@
      }
  }
  
-@@ -3105,6 +3404,7 @@
+@@ -3453,6 +3752,7 @@
      if (g_pool || !g_threaded_requested) return;
      g_pool = std::make_unique<Pool>();
      Pool* const pool = g_pool.get();
@@ -693,7 +738,7 @@
      const unsigned n = g_worker_count ? g_worker_count : 1u;
      pool->scratch.reserve(n);
      pool->threads.reserve(n);
-@@ -3156,17 +3456,26 @@
+@@ -3504,17 +3804,26 @@
                                                 std::memory_order_acq_rel,
                                                 std::memory_order_acquire))
              continue;
@@ -727,7 +772,7 @@
      }
      g_fence_wait_ns += ns_since(wait_start, std::chrono::steady_clock::now()) - presentation_ns;
      nds_gpu2d_jobs_outstanding.store(0u, std::memory_order_relaxed);
-@@ -3210,7 +3519,7 @@
+@@ -3558,7 +3867,7 @@
  
  void submit_line(int y) {
      if (!g_pool) {
@@ -736,7 +781,7 @@
          render_line_job(g_latch_job, g_inline_scratch);
          // Single-threaded: the capture write lands immediately, exactly where
          // DoCapture used to run.
-@@ -3227,7 +3536,8 @@
+@@ -3575,7 +3884,8 @@
          head = pool->head.load(std::memory_order_relaxed);
      }
      LineJob& job = pool->jobs[head % kJobSlots];
@@ -746,7 +791,7 @@
      if (line_reads_staged_bank(job)) {
          drain_pool(NDS_GPU2D_FENCE_CAPTURE);
          // The drain does not move head, so the reserved slot is still ours.
-@@ -3246,7 +3556,7 @@
+@@ -3594,7 +3904,7 @@
      if (job.cap)
          nds_gpu2d_staged_captures.store(1u, std::memory_order_relaxed);
      ++g_threaded_lines;
@@ -755,7 +800,7 @@
  }
  
  // Defined with the adaptive-compositor band pool further down (it needs
-@@ -3308,6 +3618,7 @@
+@@ -3683,6 +3993,7 @@
      g_threaded_lines = 0;
      g_inline_lines = 0;
      g_fence_wait_ns = 0;
@@ -763,7 +808,16 @@
      g_fence_helped_lines = 0;
      g_staged_captures = 0;
      g_staged_bank_mask = 0;
-@@ -4185,6 +4496,20 @@
+@@ -3767,7 +4078,7 @@
+             }
+             Pixel row[512];
+             for (int y=0;y<192;++y) {
+-                render_obj_line(g_unit[engine],engine,y,row,width,filtered,palette,*vram,nullptr,false,-1,0,256,0,-1,true);
++                render_obj_line(g_unit[engine],engine,y,row,width,filtered,palette,*vram,nullptr,false,-1,0,256,128,nullptr,false,nullptr,0,false,nullptr,0,-1,true);
+                 for (int x=0;x<width;++x)
+                     if (row[x].valid) surface.pixels[y*width+x]=to_rgb32(row[x].color);
+             }
+@@ -4766,6 +5077,20 @@
      g_sonic_world_map_hud_enabled = enabled;
  }
  
@@ -784,7 +838,7 @@
  NdsSonicWorldMapHud nds_gpu2d_sonic_world_map_hud() {
      drain_pool(NDS_GPU2D_FENCE_PRESENT);
      const auto& frame = g_sonic_world_map_hud[g_front];
-@@ -4211,6 +4536,7 @@
+@@ -4792,6 +5117,7 @@
  }
  
  void nds_gpu2d_set_sonic_world_map(uint32_t work) {
@@ -792,7 +846,7 @@
      if (work < 0x02000000u || work > 0x023fffa8u) return;
      const auto read_word = [](uint32_t address) {
          std::array<uint8_t, 4> value{};
-@@ -4227,6 +4553,11 @@
+@@ -4808,6 +5134,11 @@
      auto& map = g_sonic_world_maps[g_front ^ 1];
      bus_debug_copy(9, tiles, map.tiles.data(), map.tiles.size());
      map.first_column = std::max(0, int(camera_x / 8u) - 1);
@@ -804,7 +858,7 @@
      g_sonic_world_map = &map;
  }
  
-@@ -4539,6 +4870,7 @@
+@@ -5130,6 +5461,7 @@
      g_threaded_lines = 0;
      g_inline_lines = 0;
      g_fence_wait_ns = 0;
@@ -812,7 +866,7 @@
      g_fence_helped_lines = 0;
      g_staged_captures = 0;
      band_pool_reset_stats();
-@@ -4585,3 +4917,8 @@
+@@ -5176,3 +5508,8 @@
      return index < NDS_GPU2D_ADAPTIVE_FALLBACK_COUNT ? kNames[index]
                                                       : "unknown";
  }

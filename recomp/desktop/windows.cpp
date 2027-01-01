@@ -750,9 +750,12 @@ int android_frontend() {
         if(knucklesProbe && i>=4150 && (sonic_arm9_word(0x022c4da0)&65535)==26)
             bus_device_write32(9,0x0208fe70,12345);
         test.traceContact(target);
-        while(scheduler_system_timestamp()<target) {
-            if(scheduler_cpu_terminal_halted(0)&&scheduler_cpu_terminal_halted(1)) return 2;
-            scheduler_run_round();
+        // Keep the ARM9 caller live across scheduler rounds within this frame.
+        auto frameDone = [target] { return scheduler_system_timestamp() >= target; };
+        if (scheduler_cpu_terminal_halted(0) ||
+            scheduler_run_until(frameDone) == SchedulerStop::arm9_halted) {
+            fprintf(stderr,"ARM9 halted at frame %u\n",i);
+            return 2;
         }
         const auto afterGuest=timePhases?Clock::now():deadline;
         if(paced && entered && !finished)
@@ -1215,7 +1218,7 @@ int main(int argc,char** argv) {
     savePath="campaign.sav";
 #endif
     android_set_viewport_art(true);
-    std::vector<std::string> args={"rush","--interactive","--rom",argc>1?argv[1]:"game.nds",
+    std::vector<std::string> args={"rush","--interactive","--cpu-executor","arm9=function-native","--rom",argc>1?argv[1]:"game.nds",
         "--freebios","--generated-firmware","--boot","direct","--config","game.toml",
         "--save-path",savePath,"--runtime-settings-path","settings.toml","--savestate-dir","states",
         "--no-coverage-manifest","--network","off","--diagnostics","off"};

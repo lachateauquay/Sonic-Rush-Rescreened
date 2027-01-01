@@ -73,7 +73,7 @@ extern "C" JNIEXPORT jint JNICALL Java_org_rescreened_rush_Game_boot(
     if(!scenario.load()) return -1;
     android_start_training_window(scenario.id);
 
-    std::vector<std::string> args = {"rush","--interactive","--rom","game.nds",
+    std::vector<std::string> args = {"rush","--interactive","--cpu-executor","arm9=function-native","--rom","game.nds",
         "--freebios","--generated-firmware","--boot","direct","--config","game.toml",
         "--save-path",scenario.campaign()?"campaign.sav":scenario.id?"qa.sav":storyAudit?"storyqa.sav":"rush.sav","--runtime-settings-path","settings.toml",
         "--savestate-dir","states","--no-coverage-manifest","--network","off",
@@ -423,12 +423,12 @@ int android_frontend() {
         const auto schedulerStart=profileEntry ? Clock::now() : Clock::time_point{};
         auto target = (scheduler_system_timestamp()/frame+1)*frame;
         test.traceContact(target);
-        while (scheduler_system_timestamp()<target) {
-            if (scheduler_cpu_terminal_halted(0) && scheduler_cpu_terminal_halted(1)) {
-                fprintf(stderr,"Both CPUs halted at frame %u\n",i);
-                return 2;
-            }
-            scheduler_run_round();
+        // Keep the ARM9 caller live across scheduler rounds within this frame.
+        auto frameDone = [target] { return scheduler_system_timestamp() >= target; };
+        if (scheduler_cpu_terminal_halted(0) ||
+            scheduler_run_until(frameDone) == SchedulerStop::arm9_halted) {
+            fprintf(stderr,"ARM9 halted at frame %u\n",i);
+            return 2;
         }
         const auto finished=Clock::now();
         if(profileEntry) {

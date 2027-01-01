@@ -35,13 +35,13 @@
     "https://codeload.github.com/Fantasy003/rush05-recomp/zip/df46bddedb02a839d5c297a77f16d82166306598",
     "c09e0a6f3a4335ef0d8a9f0a17fa10f27b2ebaa94bddf979db17e0f938666097"
   ],
-  "deps/ndsrecomp-f6f136774f43093cd9f60cf3794f82495fb3da2b.zip": [
-    "https://codeload.github.com/RetroPortingToolKit/ndsrecomp/zip/f6f136774f43093cd9f60cf3794f82495fb3da2b",
-    "1ff153d565871f9a3eabfa738861440328b9be89a962c08221dd7f9f5c8cdfa9"
+  "deps/ndsrecomp-0a4782724efc95ebb540decf2c83169b6afe68a0.zip": [
+    "https://codeload.github.com/RetroPortingToolKit/ndsrecomp/zip/0a4782724efc95ebb540decf2c83169b6afe68a0",
+    "36e559ecd7cce0c832fd7d2e8e46e51b236d31d9173676a60596bba8ff004dbe"
   ],
-  "deps/arm-recomp-core-705e71b8aff3ad64fe78f77c3c94bd93158554dd.zip": [
-    "https://codeload.github.com/mstan/arm-recomp-core/zip/705e71b8aff3ad64fe78f77c3c94bd93158554dd",
-    "7c015e15481a75903fe56f936421eca308f1cde80128a6e0b49539abef9568d9"
+  "deps/arm-recomp-core-31b46aee4c231d5ae488ad27c23ff74a6bbecc86.zip": [
+    "https://codeload.github.com/RetroPortingToolKit/arm-recomp-core/zip/31b46aee4c231d5ae488ad27c23ff74a6bbecc86",
+    "1112fdb4d565802f84e6e12a0f03eec3b3c7bcf2657441d9ef187d55cfa47149"
   ],
   "deps/recomp-ui-01bff9477e6847b2281260f0a9526a85e45b8ba2.zip": [
     "https://codeload.github.com/RetroPortingToolKit/recomp-ui/zip/01bff9477e6847b2281260f0a9526a85e45b8ba2",
@@ -50,5 +50,29 @@
   "deps/toml.hpp": [
     "https://raw.githubusercontent.com/marzer/tomlplusplus/v3.4.0/toml.hpp",
     "6b5172ad4dd6519aec67b919181fa7a38a2234131e5b2afa232dfe444819783e"
+  ],
+  "deps/recomp-audio-core-40d04b4eedb93a154160c6afc0be624cc0ee7501.zip": [
+    "https://codeload.github.com/RetroPortingToolKit/recomp-audio-core/zip/40d04b4eedb93a154160c6afc0be624cc0ee7501",
+    "175e3c5808a452f00f6c45d6c5317a8e46caa23a9c6b99fb360ae4e77170b025"
+  ],
+  "deps/recomp-diagnostics-core-f8532949f94c79d4cfa347ac4c927f9d4e50386c.zip": [
+    "https://codeload.github.com/RetroPortingToolKit/recomp-diagnostics-core/zip/f8532949f94c79d4cfa347ac4c927f9d4e50386c",
+    "126188df920fd05a341ed1d43133eecebf3b762519d9f82f5c1dce726455d6a5"
+  ],
+  "deps/recomp-input-core-eb987c110b10be284b2a31ac1edc73b20d8b04a1.zip": [
+    "https://codeload.github.com/RetroPortingToolKit/recomp-input-core/zip/eb987c110b10be284b2a31ac1edc73b20d8b04a1",
+    "3e734039a6997559e4a9ef0b08b6e4e9a6e38b78974fd884fc2d6c217680d737"
+  ],
+  "deps/recomp-mod-core-985ab006a1a38ffd0d2961b37ad52395075ee773.zip": [
+    "https://codeload.github.com/RetroPortingToolKit/recomp-mod-core/zip/985ab006a1a38ffd0d2961b37ad52395075ee773",
+    "28eebb585e8486c0894bc5599670f99241176fd24ebeed9027960d2a57aae995"
+  ],
+  "deps/recomp-persistence-core-6d5d4a17284a1871087d6c06575c505b8de29ba2.zip": [
+    "https://codeload.github.com/RetroPortingToolKit/recomp-persistence-core/zip/6d5d4a17284a1871087d6c06575c505b8de29ba2",
+    "021985de7eab361cec1f2923b2fdd42f86ead71d76075cdb06d4cbdc26a9c817"
+  ],
+  "deps/recomp-presentation-core-e9c85335718590903047776b510e4100fdbc140c.zip": [
+    "https://codeload.github.com/RetroPortingToolKit/recomp-presentation-core/zip/e9c85335718590903047776b510e4100fdbc140c",
+    "ea2b92cbc2951df3b818daace7a562a3f4a5cd6c17fd60727de69f5b5ec29a3a"
   ]
 }

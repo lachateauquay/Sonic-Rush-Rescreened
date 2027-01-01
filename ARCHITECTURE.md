@@ -5,7 +5,7 @@
 ## One ROM, two targets
 
 1. [Launcher.cs](recomp/windows/Launcher.cs) locates the USA revision 0 input, chooses a target and extracts the embedded build environment to a temporary directory. A short drive alias handles paths with spaces.
-2. [builder.py](recomp/windows/builder.py) checks the ROM and pinned downloads, keeps a cache beside the launcher and starts the translator. [generate.py](recomp/generate.py) runs the pinned upstream build through ARM bank generation. A digest over sorted bank names and contents catches changes in translation.
+2. [builder.py](recomp/windows/builder.py) checks the ROM and pinned downloads, keeps a cache beside the launcher and starts the translator. [generate.py](recomp/generate.py) prepares the pinned rush05 sources, applies the [rebased runner changes](recomp/rush05.patch) and generates ARM7 banks and ARM9 functions. The builder checks both output digests.
 3. [port.py](recomp/port.py) adapts that generated tree. [effects.py](recomp/effects.py) and [compute.py](recomp/compute.py) patch the renderer. Change these templates and regenerate. Local edits to generated runner files will be lost.
 4. [viewport_art.py](recomp/viewport_art.py) reads the player’s ROM and produces animation cells, placement data and menu glyphs. [banner_icon.py](recomp/banner_icon.py) reads the cartridge icon locally.
 5. [desktop/build.py](recomp/desktop/build.py) restores the desktop GPU sources and builds the Windows host. [configure.ps1](recomp/configure.ps1) and [package.ps1](recomp/package.ps1) build Android and sign locally. Both locally generated games include the verified ROM. On Android, RomImport checks and atomically installs the bundled asset into private storage. Updates reuse a valid copy. Keep the signing key beside the builder as KEEP FOR UPDATES.jks. The two targets share gameplay code. The Android package ID is `org.rescreened.rush`.
@@ -14,9 +14,9 @@
 
 [cartridge.py](recomp/cartridge.py) reads the file name, allocation and overlay tables and decodes Nitro archives and LZ10 streams. [animation.py](recomp/animation.py) interprets the sprite commands and composites DS objects. Sequential layouts consume tile data in order. Indexed layouts refer to a shared bank in 64-byte units. For example, eight index steps span a 32 by 32 pixel sprite at four bits per pixel.
 
-[arm_config.py](recomp/arm_config.py) starts with the two CPU images identified by the ROM header. It checks the trailing autoload records against the payload length and scans the mapped regions for direct calls, references, stack frames and dispatch veneers. The resulting entry points seed the translator's control flow analysis. The pinned upstream runtime coverage pass still supplies supplementary banks.
+[arm_config.py](recomp/arm_config.py) starts with the two CPU images identified by the ROM header. It checks the trailing autoload records against the payload length and scans the mapped regions for direct calls, references, stack frames and dispatch veneers. The resulting entry points seed the translator's control flow analysis. ARM7 retains the upstream coverage banks. ARM9 uses the engine's function-native executor, with the main image, relocated code, both complete overlays and FreeBIOS. The two overlays share an address range.
 
-These are heuristics for the supported revision. The builder verifies the generated TOML digests, then checks the patched bank digest. If discovery changes, verify the emitted instruction labels used by [bank_hooks.py](recomp/bank_hooks.py) and rerun both targets before accepting new digests. An unchanged digest alone cannot establish gameplay equivalence.
+[bank_hooks.py](recomp/bank_hooks.py) reads guards from the verified images. [rush_hooks.cpp](recomp/rush_hooks.cpp) registers each presentation site with the executor and checks the active instruction. Functions containing an interior callback use interpreter fallback so a compiled block cannot skip the callback. Keep the generated C untouched. Verify site guards, both output digests and behavior on both targets after a translator change.
 
 ## Presentation boundaries
 

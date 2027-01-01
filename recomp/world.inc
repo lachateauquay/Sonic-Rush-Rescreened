@@ -364,6 +364,11 @@ struct WorldFrame {
     int projectionX=0,projectionY=0;
     int modelX=0,modelY=0;
     bool projected3D=false, cartRide=false;
+#ifdef _WIN32
+    struct Underlay { uint32_t base,composite; uint8_t layer; };
+    std::vector<Underlay> underlay;
+    Unit detailUnit{};
+#endif
     uint8_t engineByRow[2][192]{};
     uint8_t mask[2][192][256]{};
     struct TerrainTile {
@@ -414,6 +419,9 @@ struct WorldFrame {
         return true;
     }
     void begin(const LineJob& job,int requested) {
+#ifdef _WIN32
+        underlay.clear();
+#endif
         prepareBossDemo(job);
         parkedGlider=nullptr;
         margins::active=false;
@@ -926,6 +934,15 @@ struct WorldFrame {
               if(drawSurface) paintWaterSurface(job);
           }
         }
+#ifdef _WIN32
+        // Remember the scenery *before* the original BG0 draw. Later HUD,
+        // sprite and fade writes must still win over every enlarged sample.
+        if(projected3D && margins::quality.frames[job.buffer] && !fadeBlack && !flightWhite) {
+            detailUnit=job.unit[0];
+            underlay.resize(width*height);
+            for(int i=0;i<width*height;i++) underlay[i]={pixels[i],pixels[i],layers[i]};
+        }
+#endif
         { margins::Timer cost{margins::blend}; paint3D(job); }
     }
 
@@ -1084,6 +1101,9 @@ struct WorldFrame {
         under.target=layer&31;
         Pixel front{color&0x003f3f3fu,1,0,priority,1,true,alpha};
         pixels[at]=to_rgb32(compose(unit,front,under));
+#ifdef _WIN32
+        if(!underlay.empty()) underlay[at].composite=pixels[at];
+#endif
         if(projected3D) layers[at]=(priority<<5)|1;
         if(!traceOwners.empty()) traceOwners[at]=3;
         return true;

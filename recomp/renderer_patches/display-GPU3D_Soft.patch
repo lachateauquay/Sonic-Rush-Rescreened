@@ -1,0 +1,52 @@
+--- a/vendor/melonds/GPU3D_Soft.h
++++ b/vendor/melonds/GPU3D_Soft.h
+@@ -1,4 +1,9 @@
+-    static constexpr int ScanlineWidth = MaxRenderWidth + 2;
+-    static constexpr int NumScanlines = 194;
+-    static constexpr int BufferSize = ScanlineWidth * NumScanlines;
+-    static constexpr int FirstPixelOffset = ScanlineWidth + 1;
++    int ScanlineWidth = MaxRenderWidth + 2;
++    int RenderHeight = 192;
++    int BufferSize = ScanlineWidth * (RenderHeight + 2);
++    int FirstPixelOffset = ScanlineWidth + 1;
++    int capacity = BufferSize;
++    std::unique_ptr<u32[]> storage = std::make_unique<u32[]>(6*capacity);
++    u32* ColorBuffer = storage.get();
++    u32* DepthBuffer = ColorBuffer + 2*capacity;
++    u32* AttrBuffer = DepthBuffer + 2*capacity;
+@@ -6,14 +11,21 @@
+-    u32 ColorBuffer[BufferSize * 2];
+-    u32 DepthBuffer[BufferSize * 2];
+-    u32 AttrBuffer[BufferSize * 2];
+-
+-    // attribute buffer:
+-    // bit0-3: edge flags (left/right/top/bottom)
+-    // bit4: backfacing flag
+-    // bit8-12: antialiasing alpha
+-    // bit15: fog enable
+-    // bit16-21: polygon ID for translucent pixels
+-    // bit22: translucent flag
+-    // bit24-29: polygon ID for opaque pixels
+-
+-    u8 StencilBuffer[MaxRenderWidth*2];
++public:
++    // Only the private, non-threaded presentation renderer changes its grid.
++    void SetTileSize(int width, int height)
++    {
++        const int size = (width+2)*(height+2);
++        if (size > capacity)
++        {
++            storage = std::make_unique<u32[]>(6*size);
++            capacity = size;
++        }
++        RenderWidth = width;
++        RenderHeight = height;
++        ScanlineWidth = width+2;
++        FirstPixelOffset = ScanlineWidth+1;
++        BufferSize = size;
++        ColorBuffer = storage.get();
++        DepthBuffer = ColorBuffer+2*size;
++        AttrBuffer = DepthBuffer+2*size;
++    }
++private:
++    u8 StencilBuffer[MaxRenderWidth*4*2];

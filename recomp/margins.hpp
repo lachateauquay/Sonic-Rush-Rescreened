@@ -6,6 +6,9 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdint>
+#ifdef _WIN32
+#include "desktop/quality.hpp"
+#endif
 
 namespace margins {
 struct Sample { int x,y; uint32_t rgba; };

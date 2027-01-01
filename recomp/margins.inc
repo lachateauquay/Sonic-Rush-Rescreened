@@ -89,6 +89,12 @@ static void capture(GPU3D& gpu,const Vertex* src,int count,u32 CurPolygonAttr,
             if(w<=0){ nverts=0; break; }
             vtx->FinalPosition[0]=((a[0]+w)>>shift)*128u/(w>>shift);
             vtx->FinalPosition[1]=((w-a[1])>>shift)*96u/(w>>shift);
+#ifdef _WIN32
+            if(margins::quality.enabled()) {
+                vtx->HiresPosition[0]=int(s64(a[0]+w)*2048/w);
+                vtx->HiresPosition[1]=int(s64(w-a[1])*1536/w);
+            }
+#endif
             for(int c=0;c<3;c++){
                 auto value=vtx->Color[c]>>12;
                 vtx->FinalColor[c]=value ? value*16+15 : 0;
@@ -99,7 +105,13 @@ static void capture(GPU3D& gpu,const Vertex* src,int count,u32 CurPolygonAttr,
         if(ybot<=ytop || poly->Degenerate) bin.packets.pop_back();
     }
 }
+#ifdef _WIN32
+#include "desktop/detail_raster.inc"
+#endif
 static void render(GPU& gpu){
+#ifdef _WIN32
+    detailFrame(gpu);
+#endif
     using namespace margins;
     samples.clear();
     replacementCenter=false;
@@ -157,6 +169,9 @@ static void render(GPU& gpu){
             if(manualSort && a->Translucent && b->Translucent) return false;
             return a->SortKey<b->SortKey;
         });
+#ifdef _WIN32
+        if(quality.current) detailTile(gpu,list,n,256,bin.x,bin.y,false);
+#endif
         renderer().RenderTileRows(gpu,list,n,lo,hi);
         tiles++; polys+=n;
         // Each tile owns a disjoint half-open rectangle. Keep the

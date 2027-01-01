@@ -42,6 +42,9 @@ const uint32_t* android_world(int request,int& published,int mode,bool& paused,b
     }
     return frame.pixels;
 }
+#ifdef _WIN32
+#include "desktop/detail_output.inc"
+#endif
 void android_set_reticle(bool enabled) { rush_hud::reticle=enabled; }
 void android_effect_mode(int mode) { effect_mode=mode; }
 void android_set_viewport_art(bool enabled) {

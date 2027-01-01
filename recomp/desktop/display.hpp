@@ -81,7 +81,9 @@ public:
                SUCCEEDED(device->CreateBuffer(&d,nullptr,&params));
     }
 
-    bool draw(const uint32_t* pixels,int cols,int rows,int w,int h,bool menu,int mode,bool probe,int introFrame=0) {
+    bool draw(const uint32_t* pixels,int cols,int rows,int w,int h,bool menu,int mode,bool probe,int introFrame,int scale) {
+        Layout layout(cols,rows,w,h,menu);
+        cols*=scale; rows*=scale;
         if((w!=width || h!=height) && !resize(w,h)) return false;
         if(cols!=tx || rows!=ty) {
             D3D11_TEXTURE2D_DESC d{};
@@ -99,7 +101,6 @@ public:
         if(FAILED(ctx->Map(texture.Get(),0,D3D11_MAP_WRITE_DISCARD,0,&data))) return false;
         for(int y=0;y<rows;y++) memcpy((char*)data.pData+y*data.RowPitch,pixels+y*cols,cols*4);
         ctx->Unmap(texture.Get(),0);
-        Layout layout(cols,rows,w,h,menu);
         D3D11_VIEWPORT vp{float(layout.x()),float(layout.y()),float(layout.cw),float(layout.ch),0,1};
         ctx->RSSetViewports(1,&vp);
         ctx->OMSetRenderTargets(1,target.GetAddressOf(),nullptr);
@@ -111,7 +112,7 @@ public:
         ctx->PSSetShaderResources(0,1,view.GetAddressOf());
         ctx->PSSetConstantBuffers(0,1,params.GetAddressOf());
         auto render=[&](int m) {
-            auto values=layout.uniforms(m);
+            auto values=layout.uniforms(m,scale);
             ctx->UpdateSubresource(params.Get(),0,nullptr,values.data(),0,0);
             ctx->Draw(3,0);
         };

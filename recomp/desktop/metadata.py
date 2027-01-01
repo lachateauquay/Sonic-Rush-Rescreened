@@ -29,6 +29,8 @@ def desktop_bars(rom):
                 ("MODE", ("WINDOWED", "BORDERLESS", "FULLSCREEN")),
                 ("VSYNC", ("OFF", "ON")),
                 ("BUFFER", ("DOUBLE", "TRIPLE")),
+                ("3D SCALE", ("1X", "2X", "3X", "4X")),
+                ("SUPERSAMPLE", ("OFF", "2X", "3X", "4X")),
                 ("DISPLAY", ("OPEN",)),
                 ("RESOLUTION", ("DESKTOP",)))
     return b"".join(lcd_rows(sheet, settings))

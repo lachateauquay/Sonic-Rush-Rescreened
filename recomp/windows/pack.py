@@ -31,6 +31,9 @@ recomp/android_profile.cpp
 recomp/boss_projection.inc
 recomp/boss_story_probe.hpp
 recomp/desktop/keyboard.hpp
+recomp/desktop/pacing.hpp
+recomp/desktop/stage.hlsl
+recomp/stage_planes.hpp
 recomp/desktop/pgo.cpp
 recomp/desktop/pgo.hpp
 recomp/margin_setup.inc
@@ -49,6 +52,8 @@ recomp/special_stage_targets.hpp
 recomp/texture_handoff.hpp
 recomp/touch_art.py
 recomp/touch_controls.svg
+recomp/rush_fast.h
+recomp/stage_line.inc
 recomp/world_hud.inc
 recomp/world_margin_objects.inc
 recomp/world_output.inc
@@ -57,10 +62,10 @@ recomp/world_trace.inc
 recomp/world_water.inc
 """.split()
 for suffix, stems in {
-    "py": "generate port host_network test_host_network effects compute bank_hooks viewport_art banner_icon cartridge animation arm_config",
+    "py": "generate port host_network test_host_network effects compute bank_hooks viewport_art banner_icon cartridge animation arm_config substep fastbank fast_runtime parallax_art",
     "java": "ControllerState Display DisplayOptions Effects FramePacing Game RomImport SaveDocuments VideoLayout",
     "hpp": "android_gl audio framing margins object_registry pause runner_view scenario scenery single_screen sprite_pass story_audit stretch viewport",
-    "inc": "cells effects map_landscape margins world",
+    "inc": "cells effects map_landscape margins parallax world",
 }.items():
     SOURCE.extend("recomp/" + stem + "." + suffix for stem in stems.split())
 

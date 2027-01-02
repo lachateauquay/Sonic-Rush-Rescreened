@@ -108,6 +108,9 @@ public:
         // SDL owns the swapchain images. Cap pending frames behind
         // the displayed image to one (double) or two (triple).
         auto present=vsync?SDL_GPU_PRESENTMODE_VSYNC:SDL_GPU_PRESENTMODE_IMMEDIATE;
+        // Mailbox shows whole images without stalling a high refresh simulation.
+        if(vsync && SDL_WindowSupportsGPUPresentMode(dev,window,SDL_GPU_PRESENTMODE_MAILBOX))
+            present=SDL_GPU_PRESENTMODE_MAILBOX;
         if(!SDL_WindowSupportsGPUPresentMode(dev,window,present) ||
            !SDL_SetGPUSwapchainParameters(dev,window,SDL_GPU_SWAPCHAINCOMPOSITION_SDR,present) ||
            !SDL_SetGPUAllowedFramesInFlight(dev,triple?2:1)) return false;

@@ -2,6 +2,7 @@
 from pathlib import Path
 import argparse
 import hashlib
+import importlib.util
 import os
 import shutil
 import subprocess
@@ -60,6 +61,9 @@ for name in ("PlatformOGL.h", "GPU3D_Compute.cpp", "GPU3D_TexcacheOpenGL.cpp"):
     shutil.copyfile(path.with_suffix(".android-base"), path)
 apply_renderer_patch(src, "GPU3D-compute-desktop")
 apply_renderer_patch(src, "gpu3d-desktop")
+# The desktop source replaces the shared one, so add the rollback to it again.
+from substep import patch_substeps
+patch_substeps(src)
 cmake = (base / "CMakeLists.txt").read_text()
 if "add_library(nds_runner SHARED" not in cmake:
     raise ValueError("Generate the Android host and run port.py first")
@@ -76,6 +80,8 @@ set_property(SOURCE vendor/melonds/GPU3D.cpp APPEND PROPERTY INCLUDE_DIRECTORIES
 target_sources(nds_runner PRIVATE "{out.as_posix()}/game-icon.obj" src/sonic_diag_log.cpp "{here.parent.as_posix()}/menu_composer.cpp" "{here.as_posix()}/windows.cpp")
 target_sources(nds_runner PRIVATE "{here.as_posix()}/pgo.cpp")
 set_property(SOURCE "{here.as_posix()}/pgo.cpp" APPEND PROPERTY COMPILE_OPTIONS -fno-profile-generate -fno-profile-use)
+# The window loop waits on the emulator. Do not tie its edits to a training run.
+set_property(SOURCE "{here.as_posix()}/windows.cpp" APPEND PROPERTY COMPILE_OPTIONS -fno-profile-use -Wno-error=missing-profile -Wno-coverage-mismatch)
 target_include_directories(nds_runner PRIVATE "{out.as_posix()}" "{sdl.as_posix()}/include" "{here.parent.as_posix()}")
 target_link_libraries(nds_runner PRIVATE winmm gdi32 user32 xinput9_1_0 d3d11 dxgi ole32 uuid "{sdl.as_posix()}/lib/libSDL3.dll.a")
 target_compile_definitions(nds_runner PRIVATE NOMINMAX)
@@ -84,6 +90,13 @@ if(NDS_PGO_MODE STREQUAL "GENERATE")
 elseif(NDS_PGO_MODE STREQUAL "USE")
     target_compile_options(nds_runner PRIVATE -Werror=missing-profile)
 endif()
+# Straight-line ARM9 code. Its speed comes from the C itself, so it needs no profile.
+file(GLOB fast_sources CONFIGURE_DEPENDS "{(host/"title-fast").as_posix()}/rush_fast_arm9_*.c")
+add_library(nds_fast STATIC ${{fast_sources}})
+set_source_files_properties(${{fast_sources}} PROPERTIES COMPILE_OPTIONS "-w;-O2;-g0" COMPILE_DEFINITIONS "NDS_STATIC_CPU=0")
+target_include_directories(nds_fast PRIVATE "{here.parent.as_posix()}" $<TARGET_PROPERTY:nds_banks,INCLUDE_DIRECTORIES>)
+target_link_libraries(nds_runner PRIVATE nds_fast)
+target_compile_definitions(nds_runner PRIVATE RUSH_FAST_CODE=1)
 if(RUSH_PGO_ARM9_HOT_BANK)
     set(hot_bank "${{NDS_TITLE_BANK_DIR}}/sonic_arm9_main_coverage_00.c")
     get_target_property(bank_sources nds_banks SOURCES)
@@ -129,6 +142,12 @@ if args.runtime_only:
     sys.exit(0)
 for name in ["game.toml", "game.nds", "viewport-art.bin", "lcd-font.bin"]:
     shutil.copy2(root / "assets" / name, play / name)
+# The separated backdrops need three libraries the portable launcher does not
+# carry. Without the file every stage keeps its single original backdrop.
+if all(importlib.util.find_spec(name) for name in ("numpy", "scipy", "PIL")):
+    subprocess.run([sys.executable, here.parent / "parallax_art.py", assets / "game.nds", play / "parallax-art.bin"], check=True)
+else:
+    print("Skipping parallax backdrops. Install numpy, scipy and pillow to build them.")
 sys.path.insert(0, str(here.parent))
 from viewport_art import Rom
 (play / "desktop-bars.bin").write_bytes(desktop_bars(Rom.load(assets / "game.nds")))

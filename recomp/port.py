@@ -32,6 +32,20 @@ target_link_options(nds_runner PRIVATE "-Wl,--thinlto-cache-dir=${CMAKE_BINARY_D
     f.write(f'include("{Path("recomp/android_pgo.cmake").resolve().as_posix()}")\n')
 from compute import patch_compute
 patch_compute(runner)
+# The launcher compares the translated banks before the hooks below go in.
+from windows.builder import bank_digest
+Path('build/recomp/host/bank-digest.txt').write_text(bank_digest(Path('build/recomp/host/title-banks')))
+from substep import patch_motion, patch_substeps, patch_task_park
+patch_substeps(runner)
+patch_task_park(Path('build/recomp/host/title-banks'))
+patch_motion(Path('build/recomp/host/title-banks'))
+# Last, because it reads the finished banks.
+from fast_runtime import patch_fast_runtime
+patch_fast_runtime(runner)
+import subprocess, sys
+rom = next(path for path in ('build/recomp/assets/game.nds', 'input.nds') if Path(path).exists())
+subprocess.run([sys.executable, 'recomp/fastbank.py', rom, 'build/recomp/host/title-banks',
+                'build/recomp/host/images/arm9.bin', 'build/recomp/host/title-fast'], check=True)
 
 # Use the pinned USA task detector and LCD routing without SDL. Keep all
 # camera and object-loader hooks untouched so game simulation stays native.

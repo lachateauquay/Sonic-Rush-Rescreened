@@ -21,8 +21,13 @@ struct StageCell {
     int scatterSlot=-1;
     int16_t cloudX=0,cloudY=0; // DecCloudW lower-screen position before shake
     uint16_t oam[16]{}; // one entry and the four coefficients of affine group 0
+    bool pinned=false;  // an effect the player carries
 };
 static std::vector<StageCell> pending_cells;
+// Sprites of effects the player carries, such as the boost. They share his
+// fraction of a texel, so they move with him and not with the stage.
+struct PinnedSprite { uint8_t engine; uint16_t a,b,c; };
+static std::vector<PinnedSprite> pinnedSprites, pinnedBefore;
 
 struct AltitudeCloudFade {
     static constexpr int duration=12;
@@ -607,6 +612,17 @@ static void collect_cell(unsigned pc,const uint32_t* r) {
             }
         }
     }
+    bool pinned=false;
+    if(g_rush_subpixel) {
+        const auto task=u32(0x022b4574),player=u32(guest::usaRev0.playerWork.address);
+        if(task>=0x02000000 && task<=0x023fffe0 && player) {
+            const auto work=u32(task+16);
+            if(work>=0x02000000 && work<=0x023ffe08 && u32(work+0x88)==player) {
+                const int dx=int(u32(work+16)-u32(player+16)),dy=int(u32(work+20)-u32(player+20));
+                pinned=!((dx|dy)&255) && std::abs(dx)<64*256 && std::abs(dy)<64*256;
+            }
+        }
+    }
     unsigned decorationFrameCells=0;
     auto emit=[&](int x,int y,unsigned a,unsigned b,unsigned c,unsigned matrix=0) {
         static constexpr int widths[]={8,16,32,64,16,32,32,64,8,8,16,32};
@@ -615,6 +631,8 @@ static void collect_cell(unsigned pc,const uint32_t* r) {
         if(shape>=12 || (!priority && (c>>12)==1 && !swingPrompt)) return;
         int scale=(a&768)==768?2:1,w=widths[shape]*scale,h=heights[shape]*scale;
         if(handProxy && (y>=192 || y+h<=0)) return;
+        if(pinned && pinnedSprites.size()<128)
+            pinnedSprites.push_back({uint8_t(engine),uint16_t((a&0xff00)|(y&255)),uint16_t((b&0xfe00)|(x&511)),uint16_t(c|(priority<<10))});
         // USA DecCloudW_State_Main. Even a cell shaken entirely inside
         // the LCD is needed to complete the scrolling strip in the margins.
         const auto work=anim-0x94-engine*0x48;
@@ -634,6 +652,7 @@ static void collect_cell(unsigned pc,const uint32_t* r) {
         cell.edgeTrace=edgeTrace;
         cell.firstSky=firstSky;
         cell.scatterSlot=scatter;
+        cell.pinned=pinned;
         if(swingPrompt) {
             const int origin=matrix?y+h/2:int16_t(u32(sp+20));
             cell.promptDistance=std::abs(origin-96);

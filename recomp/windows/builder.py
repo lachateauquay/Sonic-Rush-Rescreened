@@ -200,7 +200,7 @@ def build(root, home, rom, target="android"):
             "input.nds", "build/recomp/host")
         run("Preparing the game engine...", "python", "recomp/port.py")
         expected = "08a09e3bc65a163f35d8ab4bb20af979bd5fb0fe5c8265c760b44ca980a17159"
-        actual = bank_digest(work / "host/title-banks")
+        actual = (work / "host/bank-digest.txt").read_text()
         if actual != expected:
             raise ValueError(f"Generated game code differs from the tested build ({actual}).")
         if target != "windows":

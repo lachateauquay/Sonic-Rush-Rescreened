@@ -10,6 +10,7 @@
 #endif
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -19,6 +20,10 @@
 #include <string_view>
 
 #include "gpu3d.h"
+#include "emu_profile.h"
+#include "scheduler.h"
+#include "state.h"
+#include "io.h"
 #include "melonds_compute/ComputeHost.h"
 #include "margins.hpp"
 #include "runner_view.hpp"
@@ -37,6 +42,21 @@
 #include "modern.hpp"
 #include "options.hpp"
 #include "pgo.hpp"
+
+bool nds_substep_save();
+void android_presentation_save();
+void android_presentation_restore();
+bool nds_substep_load();
+bool nds_substep_capturing();
+bool nds_substep_save_busy();
+extern int g_rush_scale;
+extern bool g_rush_motion;
+void rush_trace_scene();
+extern std::FILE* g_rush_object_trace;
+extern bool g_rush_parallax, g_rush_subpixel;
+static bool subpixelWanted=true;
+extern bool g_rush_skip_scanout, g_rush_park, g_rush_speculative, g_rush_relaxed, g_rush_stage_scanout;
+void nds_gpu2d_finish_frame();
 
 // The desktop GL host finishes same-frame readback inside gpu3d.cpp.
 void android_finish_scanout() {}
@@ -99,6 +119,10 @@ void cancelContact() {
 std::vector<uint16_t> replay;
 int clientWidth=1280, clientHeight=800;
 unsigned replayTick=0;
+// Presented frames per 60 Hz guest tick. F5 cycles 60, 120 and 240 fps.
+int refreshLimit=1;
+// F6 shows the number of frames presented in the last second.
+bool showFps=std::getenv("RUSH_REFRESH_STEPS")!=nullptr;
 unsigned trainingTicks=0;
 struct Probe { unsigned tick,x,y; };
 std::vector<Probe> probes;
@@ -106,7 +130,8 @@ bool entered=false, finished=false;
 
 unsigned replayInput(unsigned frame) {
     int timer=int(sonic_arm9_word(guest::usaRev0.stageTimer.address));
-    if(!entered && timer==3) {
+    // Entering high refresh completes one extra tick inside an iteration.
+    if(!entered && (timer==3 || timer==4)) {
         // Survey launches can allocate the player at a different address.
         // Keep the canonical Leaf Storm replay's exact start condition.
         const auto player=sonic_arm9_word(guest::usaRev0.playerWork.address);
@@ -155,6 +180,10 @@ LRESULT CALLBACK messages(HWND h, UINT msg, WPARAM key, LPARAM data) {
         if(key==VK_F2) lcdMode=(lcdMode+1)%7;
         if(key==VK_F3) framing=(framing+1)%3;
         if(key==VK_F4) cycleZoom();
+        if(key==VK_F6) showFps=!showFps;
+        if(key==VK_F7) g_rush_parallax=!g_rush_parallax;
+        if(key==VK_F8) subpixelWanted=!subpixelWanted;
+        if(key==VK_F5) refreshLimit=refreshLimit>=4?1:refreshLimit*2==6?4:refreshLimit*2;
         if(key==VK_ESCAPE) confirmExit=true;
     }
     if(msg==WM_KEYDOWN || msg==WM_KEYUP || msg==WM_SYSKEYUP) {
@@ -447,8 +476,9 @@ int android_frontend() {
     g_sonic_pc.screen_mode=1;
     nds_gpu3d_set_threaded(true);
     const char* workerSetting=getenv("RUSH_SCANOUT_WORKERS");
-    const unsigned lineWorkers=workerSetting && workerSetting[0]>='0' && workerSetting[0]<='3' &&
-        !workerSetting[1] ? unsigned(workerSetting[0]-'0') : 3;
+    const unsigned lineWorkers=workerSetting && workerSetting[0]>='0' && workerSetting[0]<='9' &&
+        !workerSetting[1] ? unsigned(workerSetting[0]-'0') :
+        std::clamp(std::thread::hardware_concurrency()/2,5u,8u)-2;
     if(const char* rows=getenv("RUSH_GAMEPLAY_ROWS")) {
         const int desired=std::atoi(rows);
         for(int i=0;i<5;i++) if(zoomRows[i]==desired) zoom=i;
@@ -562,7 +592,8 @@ int android_frontend() {
         }
         options.save(lcdMode,framing,zoom,bossZoom);
     };
-    HANDLE timer=CreateWaitableTimerExW(nullptr,nullptr,2,TIMER_ALL_ACCESS);
+    desktop::PreciseWait preciseWait;
+    desktop::Refresh refresh;
     const bool captureIntro=!replay.empty() && !paced && getenv("RUSH_INTRO_CAPTURE");
     const bool captureResults=!replay.empty() && !paced && getenv("RUSH_RESULTS_CAPTURE");
     const bool phaseProfile=sweepEnd && getenv("RUSH_PHASE_PROFILE");
@@ -571,7 +602,88 @@ int android_frontend() {
     unsigned resultsStart=0;
     auto deadline=Clock::now();
     bool wasFastBoot=specialDebug;
+    // Guest ticks stay at 60 Hz. Each one can present several simulated steps.
+    const char* refreshSetting=getenv("RUSH_REFRESH_STEPS");
+    const bool refreshFixed=!replay.empty() || menuProbe;
+    const auto monitorSteps=[&] {
+        MONITORINFOEXW info{};
+        info.cbSize=sizeof(info);
+        DEVMODEW mode{};
+        mode.dmSize=sizeof(mode);
+        if(!GetMonitorInfoW(MonitorFromWindow(window,MONITOR_DEFAULTTONEAREST),&info) ||
+           !EnumDisplaySettingsW(info.szDevice,ENUM_CURRENT_SETTINGS,&mode)) return 1;
+        return std::clamp((int(mode.dmDisplayFrequency)+10)/60,1,4);
+    };
+    if(!refreshFixed) refreshLimit=refreshSetting?std::clamp(std::atoi(refreshSetting),1,4):monitorSteps();
+    int refreshSteps=refreshFixed?std::clamp(refreshSetting?std::atoi(refreshSetting):1,1,8):refreshLimit;
+    int overTicks=0, calmTicks=0, shownFrames=0, shownFps=0;
+    double stepWork=0, tickWork=0;
+    std::array<double,4> phaseMs{};
+    // Time spent waiting for the clock or the monitor is not simulation cost.
+    Clock::duration idle{};
+    std::vector<uint32_t> stampFrame;
+    const auto stampFps=[&](const uint32_t* pixels,int width,int height,const StagePlanes* planes=nullptr) {
+        if(!showFps || !shownFps) return pixels;
+        constexpr unsigned short digits[]={31599,11415,29671,29647,23497,31183,31215,29257,31727,31695};
+        stampFrame.assign(pixels,pixels+size_t(width)*height);
+        const auto text=std::to_string(shownFps);
+        const int left=width-4-int(text.size())*8, top=height-16;
+        for(int y=-2;y<12;++y) for(int x=-2;x<int(text.size())*8;++x) {
+            const int px=left+x, py=top+y;
+            if(px<0 || py<0 || px>=width || py>=height) continue;
+            bool on=false;
+            if(x>=0 && y>=0 && y<10 && x%8<6) on=digits[text[x/8]-'0']>>(14-(y/2*3+x%8/2))&1;
+            stampFrame[size_t(py)*width+px]=on?0xffffe040u:0xff101010u;
+            if(planes) const_cast<uint32_t*>(planes->world)[size_t(py)*width+px]|=uint32_t(StagePlanes::Hud)<<24;
+        }
+        return static_cast<const uint32_t*>(stampFrame.data());
+    };
+    auto refreshReport=Clock::now();
+    int stepTicks=0, refreshTarget=refreshLimit;
+    if(getenv("RUSH_NO_MOTION")) g_rush_motion=false;
+    if(getenv("RUSH_NO_PARALLAX")) g_rush_parallax=false;
+    const bool relaxed=!getenv("RUSH_NO_RELAX"), stageScanout=!getenv("RUSH_FULL_SCANOUT");
+    if(getenv("RUSH_OBJECT_TRACE")) g_rush_object_trace=fopen("objects.txt","w");
+    FILE* pcmDump=getenv("RUSH_PCM_DUMP")?fopen("audio.pcm","wb"):nullptr;
+    const int benchPart=getenv("RUSH_BENCH")?std::atoi(getenv("RUSH_BENCH")):0;
+    unsigned benchTicks=0;
+    Clock::duration benchTime[3]{};
+    const bool noPresent=getenv("RUSH_NO_PRESENT")!=nullptr;
+    const bool substepStats=getenv("RUSH_SUBSTEP_STATS")!=nullptr;
+    const unsigned substepDumpCount=getenv("RUSH_SUBSTEP_COUNT")?unsigned(std::atoi(getenv("RUSH_SUBSTEP_COUNT"))):8;
+    const unsigned substepDump=getenv("RUSH_SUBSTEP_DUMP")?unsigned(std::atoi(getenv("RUSH_SUBSTEP_DUMP"))):~0u-8;
+    bool substepReady=false, substepAhead=false;
+    const auto waitUntil=[&](Clock::time_point until) {
+        const auto waitStart=Clock::now();
+        preciseWait.until(until);
+        idle+=Clock::now()-waitStart;
+    };
+    // Each image is shown this long after its step began. That covers the
+    // slowest step, so a heavy one does not reach the screen late.
+    constexpr auto showDelay=std::chrono::microseconds(5200);
+    const auto showTime=[&](int step) {
+        return deadline+std::chrono::nanoseconds(16666667/refreshSteps)*(step-1)+showDelay;
+    };
+    bool refreshLocked=false;
+    const char* const subpixelSetting=getenv("RUSH_SUBPIXEL");
+    subpixelWanted=subpixelSetting?std::atoi(subpixelSetting)!=0:!refreshFixed;
+    double refreshHz=0, refreshError=0;
+    // Two clocks that only happen to agree drift across a refresh, and then
+    // some refreshes get two images and others none. Move ticks a little at a
+    // time so images arrive mid-refresh. A new stage or a pause jumps there.
+    // One image for every refresh of this display, on a clock that follows it.
+    // Dropped for good if the display then holds the game back.
+    int refreshStalls=0;
+    const auto refreshEach=[&] { return refreshStalls<2 && refreshLocked && std::abs(refreshHz-refreshSteps*60)<1; };
+    const auto alignToRefresh=[&] {
+        double error=0;
+        if(!refresh.offset(showTime(1),error,refreshHz)) { refreshLocked=false; refreshHz=0; return; }
+        refreshError=error;
+        deadline-=std::chrono::nanoseconds(int64_t(refreshLocked?std::clamp(error*.05,-25000.,25000.):error));
+        refreshLocked=true;
+    };
     unsigned specialIntroFrames=0;
+    if(!refreshFixed) refresh.follow(window);
     for(unsigned i=0;!quit;) {
         if(specialDebug && probeZone<0 && view->current()==SonicScene::SpecialStageIntro && specialIntroFrames<96)
             ++specialIntroFrames;
@@ -582,7 +694,11 @@ int android_frontend() {
             deadline=Clock::now();
         }
         wasFastBoot=fastBoot;
+        g_rush_subpixel=subpixelWanted && screen;
         const auto startTick=pacedArena?Clock::now():deadline;
+        // The last presented frame ran one scanout past the committed tick.
+        if(substepAhead && !nds_substep_load()) return 6;
+        substepAhead=false;
         MSG msg;
         while(PeekMessage(&msg,nullptr,0,0,PM_REMOVE)) {
             TranslateMessage(&msg);
@@ -639,6 +755,7 @@ int android_frontend() {
             audio.pause();
             Sleep(20);
             deadline=Clock::now();
+            refreshLocked=false;
             continue;
         }
         if(i==0) fprintf(stderr,"client=%dx%d\n",w,h);
@@ -739,26 +856,239 @@ int android_frontend() {
         const auto padTouch=padStylus.update(phase,pad,pointerPriority,touchTarget,steering);
         keys|=padTouch;
         nds_set_touch((keys>>12)&255,(keys>>20)&255,keys&(1<<28));
-        constexpr uint64_t period=2130ull*263;
-        auto target=(scheduler_system_timestamp()/period+1)*period;
+        constexpr uint64_t line=2130ull, period=line*263;
+        constexpr uint32_t speedAddress=0x0207cf7c;
+        const auto runTo=[&](uint64_t target) {
+            test.traceContact(target);
+            while(scheduler_system_timestamp()<target) {
+                if(scheduler_cpu_terminal_halted(0)&&scheduler_cpu_terminal_halted(1)) return false;
+                scheduler_run_round();
+            }
+            return true;
+        };
+        // A rollback point sits at VBlank, before the next guest tick reads input.
+        const auto nextBlank=[&] {
+            const auto now=scheduler_system_timestamp();
+            auto blank=now/period*period+192*line;
+            return blank>now?blank:blank+period;
+        };
         if(training && entered && !profileStarted) {
             desktop_pgo::begin();
             profileStarted=true;
         }
+        static const unsigned scatterAt=getenv("RUSH_TEST_RINGS")?unsigned(std::atoi(getenv("RUSH_TEST_RINGS"))):0;
+        if(scatterAt && sonic_arm9_word(guest::usaRev0.stageTimer.address)==scatterAt) {
+            // Same layout RingManager_ScatterRings fills after a hit.
+            const auto hurt=sonic_arm9_word(guest::usaRev0.playerWork.address);
+            const auto work=sonic_arm9_word(sonic_arm9_word(0x0236ac80)+0x10);
+            for(unsigned n=0;n<16;++n) {
+                const auto ring=work+0x1a0+0x1c*(40+n);
+                bus_device_write32(9,ring,sonic_arm9_word(hurt+16)); bus_device_write32(9,ring+4,sonic_arm9_word(hurt+20)-0x1000);
+                bus_device_write16(9,ring+8,uint16_t((int(n)-8)*0x90)); bus_device_write16(9,ring+10,uint16_t(-0x300-int(n%4)*0x80));
+                bus_device_write16(9,ring+16,0xff); bus_device_write16(9,ring+18,0x1000);
+            }
+            const auto count=sonic_arm9_word(work+0x9d4);
+            bus_device_write32(9,work+0x9d4,(count&~255u)|((count&255)+16));
+            if(substepReady) nds_substep_save();
+        }
+        if(g_rush_object_trace) fprintf(g_rush_object_trace,"tick %u\n",i);
+        const auto guestStart=Clock::now();
         const auto beforeGuest=timePhases?Clock::now():deadline;
         // Match the standalone melonDS fixture's cosmetic RNG before debris creation.
         if(knucklesProbe && i>=4150 && (sonic_arm9_word(0x022c4da0)&65535)==26)
             bus_device_write32(9,0x0208fe70,12345);
-        test.traceContact(target);
-        while(scheduler_system_timestamp()<target) {
-            if(scheduler_cpu_terminal_halted(0)&&scheduler_cpu_terminal_halted(1)) return 2;
-            scheduler_run_round();
+        short pcm[4096];
+        int frames=0;
+        const auto playerWord=[](unsigned offset) {
+            const auto player=sonic_arm9_word(guest::usaRev0.playerWork.address);
+            return player>=0x02000000 && player<0x023ff000?int32_t(sonic_arm9_word(player+offset)):0;
+        };
+        unsigned stepClock=0, stepSeed=0;
+        int stepX=0, stepY=0;
+        const auto sampleStep=[&] {
+            stepX=playerWord(16); stepY=playerWord(20);
+            stepClock=sonic_arm9_word(guest::usaRev0.stageTimer.address);
+            stepSeed=sonic_arm9_word(0x0208fe70);
+        };
+        const auto traceStep=[&](int step,const uint32_t* pixels,int width,int height) {
+            if(!substepStats) return;
+            fprintf(stderr,"step i=%u k=%d clock=%u x=%d y=%d seed=%08x size=%dx%d\n",i,step,
+                    stepClock,stepX,stepY,stepSeed,width,height);
+            if(i>=substepDump && i<substepDump+substepDumpCount) {
+                auto file=fopen(("step-"+std::to_string(i)+"-"+std::to_string(step)+".raw").c_str(),"wb");
+                if(file) { fwrite(&width,4,1,file); fwrite(&height,4,1,file);
+                           fwrite(pixels,4,width*height,file); fclose(file); }
+            }
+        };
+        const auto presentStep=[&](int step) {
+            const auto now=std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch());
+            auto columns=[&](int rows){return std::clamp((rows*w+h/2)/h,256,WorldViewport::maxWidth);};
+            int lcd=-1, published=0, brightness=0;
+            bool paused=false;
+            const int rows=zoomRows[zoom];
+            auto composite=view->frame(0,lcd,0,now.count(),(menu::mapGrid(w,h)<<10)|std::min(448,columns(192)),zoomRows[bossZoom]);
+            auto world=android_world(nativeView?0:WorldViewport{columns(rows),rows}.packed(),published,framing,paused,
+                                     false,brightness,options.hudSize!=0);
+            auto size=WorldViewport::decode(published);
+            const bool wide=world && size.width;
+            auto pixels=wide?world:composite?composite:nds_gpu2d_framebuffer(lcd==1);
+            const int width=wide?size.width:256, height=wide?size.height:192;
+            traceStep(step,pixels,width,height);
+            if(noPresent) return;
+            const auto* planes=wide?android_stage_planes():nullptr;
+            pixels=stampFps(pixels,width,height,planes);
+            const auto drawStart=Clock::now();
+            if(screen) screen->setPaced(true);
+            if(modern) modern->draw(pixels,width,height,w,h,false,lcdMode,false);
+            else if(screen) {
+                const auto at=showTime(step);
+                screen->draw(pixels,width,height,w,h,false,lcdMode,false,0,&at,planes,refreshEach());
+            } else present(pixels,width,height,w,h,false);
+            idle+=Clock::now()-drawStart;
+        };
+        const bool stageActive=view->current()==SonicScene::Gameplay &&
+            view->guestScene()==SonicScene::Gameplay && !options.visible && !nds_substep_save_busy() && !stage_pause_active() && !fastBoot;
+        const bool substeps=refreshSteps>1 && stageActive;
+        if(!substeps) {
+            substepReady=g_rush_relaxed=g_rush_stage_scanout=false;
+            const auto wrap=(scheduler_system_timestamp()/period+1)*period;
+            if(substepStats) {
+                if(!runTo(nextBlank())) return 2;
+                sampleStep();
+            }
+            if(!runTo(wrap)) return 2;
+            frames=nds_spu_read_output(pcm,2048);
+        } else {
+            if(!substepReady) {
+                if(!runTo(nextBlank())) return 2;
+                frames=nds_spu_read_output(pcm,2048);
+                if(!nds_substep_save()) return 6;
+                substepReady=true;
+            }
+            g_rush_relaxed=relaxed;
+            g_rush_stage_scanout=stageScanout;
+            const auto interval=std::chrono::nanoseconds(16666667/refreshSteps);
+            unsigned stepKeys=guestKeys, stepHeld=guestKeys&0xff3u, stepTaps=0;
+            android_presentation_save();
+            for(int step=1;step<=refreshSteps;++step) {
+                const bool commit=step==refreshSteps;
+                if(benchPart) {
+                    // Repeat one part of a tick alone so a profiler sees nothing else.
+                    for(int n=0;n<(benchPart==1?1:4);++n) {
+                        if(benchPart!=1) {
+                            g_rush_speculative=true;
+                            g_rush_skip_scanout=true;
+                            bus_device_write16(9,speedAddress,0x80);
+                            g_rush_scale=0x80;
+                            const auto from=Clock::now();
+                            if(benchPart!=4 && !runTo(nextBlank())) return 2;
+                            benchTime[1]+=Clock::now()-from;
+                            g_rush_skip_scanout=false;
+                            if(benchPart>=3) {
+                                g_rush_park=true;
+                                g_rush_skip_scanout=getenv("RUSH_BENCH_NO_RASTER")!=nullptr;
+                                const auto scanFrom=Clock::now();
+                                if(!runTo(nextBlank())) return 2;
+                                nds_gpu2d_finish_frame();
+                                benchTime[2]+=Clock::now()-scanFrom;
+                                g_rush_park=g_rush_skip_scanout=false;
+                            }
+                            g_rush_speculative=false;
+                            g_rush_scale=0x100;
+                            android_presentation_restore();
+                            if(!nds_substep_load()) return 6;
+                        }
+                    }
+                    step=refreshSteps;
+                    nds_set_key_mask(~stepKeys&4095);
+                    g_rush_skip_scanout=!nds_substep_capturing();
+                    const auto from=Clock::now();
+                    if(!runTo(nextBlank())) return 2;
+                    benchTime[0]+=Clock::now()-from;
+                    g_rush_skip_scanout=false;
+                    sampleStep();
+                    fprintf(stderr,"step i=%u k=%d clock=%u x=%d y=%d seed=%08x size=0x0\n",i,refreshSteps,stepClock,stepX,stepY,stepSeed);
+                    frames+=nds_spu_read_output(pcm+frames*2,2048-frames);
+                    if(!nds_substep_save()) return 6;
+                    if(++benchTicks%100==0) {
+                        auto ms=[&](int part,double n){return std::chrono::duration<double,std::milli>(benchTime[part]).count()/(benchTicks*n);};
+                        fprintf(stderr,"bench ticks=%u commit=%.3f fork=%.3f scan=%.3f ms\n",benchTicks,ms(0,1),ms(1,4),ms(2,4));
+                    }
+                    break;
+                }
+                const auto begun=Clock::now();
+                g_rush_scale=0x100*step/refreshSteps;
+                if(!commit) bus_device_write16(9,speedAddress,uint16_t(g_rush_scale));
+                // Inputs belong to this step, not to the state it was rolled back to.
+                // Later steps read the controls again. A tap shorter than a tick
+                // stays latched so the committed tick still receives it.
+                if(step>1 && !refreshFixed) {
+                    // Dragging the window can hold this for seconds. That is not work.
+                    const auto pumped=Clock::now();
+                    while(PeekMessage(&msg,nullptr,0,0,PM_REMOVE)) {
+                        TranslateMessage(&msg);
+                        DispatchMessage(&msg);
+                    }
+                    idle+=Clock::now()-pumped;
+                    special_stage::Pad stepPad;
+                    const unsigned held=buttons(options.stick,keyboard.sample(),stepPad,nullptr)&0xff3u;
+                    stepTaps|=held&~stepHeld;
+                    stepHeld=held;
+                    stepKeys=(guestKeys&0xcu)|held|stepTaps;
+                }
+                nds_set_key_mask(~stepKeys&4095);
+                nds_set_touch((keys>>12)&255,(keys>>20)&255,keys&(1<<28));
+                g_rush_skip_scanout=!nds_substep_capturing();
+                g_rush_speculative=!commit;
+                const bool stepped=runTo(nextBlank());
+                g_rush_skip_scanout=g_rush_speculative=false;
+                if(!stepped) return 2;
+                if(substepStats) {
+                    sampleStep();
+                    if(i%100==0) fprintf(stderr,"parked k=%d pc=%08x lr=%08x halted=%d\n",step,
+                        scheduler_cpu_state(0).R[15],scheduler_cpu_state(0).R[14],int(nds_cpu_halted(0)));
+                }
+                rush_trace_scene();
+                const auto ticked=Clock::now();
+                short unused[4096];
+                if(commit) {
+                    frames+=nds_spu_read_output(pcm+frames*2,2048-frames);
+                    if(!nds_substep_save()) return 6;
+                }
+                g_rush_park=true;
+                g_rush_speculative=true;
+                const bool drawn=runTo(nextBlank());
+                g_rush_park=g_rush_speculative=g_rush_skip_scanout=false;
+                if(!drawn) return 2;
+                nds_gpu2d_finish_frame();
+                while(nds_spu_read_output(unused,2048)>0) {}
+                const auto scanned=Clock::now();
+                const auto addPhase=[&](int phase,auto elapsed) {
+                    phaseMs[phase]+=std::chrono::duration<double,std::milli>(elapsed).count();
+                };
+                addPhase(0,ticked-begun);
+                addPhase(1,scanned-ticked);
+                if(commit) { substepAhead=true; break; }
+                presentStep(step);
+                const auto shown=Clock::now();
+                android_presentation_restore();
+                if(!nds_substep_load()) return 6;
+                addPhase(3,shown-scanned);
+                addPhase(2,Clock::now()-shown);
+                if(substepStats) {
+                    auto us=[](auto t){return std::chrono::duration<double,std::micro>(t).count();};
+                    fprintf(stderr,"phase %lld %lld %lld %lld\n",(long long)us(begun.time_since_epoch()),
+                        (long long)us(ticked.time_since_epoch()),(long long)us(scanned.time_since_epoch()),
+                        (long long)us(shown.time_since_epoch()));
+                    fprintf(stderr,"substep i=%u k=%d tick=%.0f scan=%.0f show=%.0f load=%.0f\n",i,step,
+                        us(ticked-begun),us(scanned-ticked),us(shown-scanned),us(Clock::now()-shown));
+                }
+                if(replay.empty() || paced) waitUntil(deadline+interval*step);
+            }
         }
         const auto afterGuest=timePhases?Clock::now():deadline;
         if(paced && entered && !finished)
             coreTimes.push_back(std::chrono::duration<double,std::milli>(afterGuest-beforeGuest).count());
-        short pcm[4096];
-        int frames=nds_spu_read_output(pcm,2048);
         if(pgoAudit && entered) {
             uint32_t hash=2166136261u;
             for(int j=0;j<frames*2;++j) hash=(hash^uint16_t(pcm[j]))*16777619u;
@@ -768,6 +1098,9 @@ int android_frontend() {
                     replayTick,sonic_arm9_word(guest::usaRev0.stageTimer.address),keys,frames,hash,
                     sonic_arm9_word(player+16),sonic_arm9_word(player+20),sonic_arm9_word(player+0x3ae)&65535);
         }
+        if(pcmDump) fwrite(pcm,4,frames,pcmDump);
+        if(substepStats) fprintf(stderr,"guest i=%u us=%.0f\n",i,
+            std::chrono::duration<double,std::micro>(Clock::now()-guestStart).count());
         if(menuProbe && options.visible && frames>0) {
             uint32_t hash=2166136261u;
             for(int j=0;j<frames*2;++j) hash=(hash^uint16_t(pcm[j]))*16777619u;
@@ -833,6 +1166,7 @@ int android_frontend() {
                 pixels=view->wideMenu();
             }
         }
+        if(substepStats && expanded) traceStep(refreshSteps,pixels,width,height);
         // Keep frame dumps out of timed runs. Scene and guest events still reach the trace.
         test.sample(i,int(scene),pacedArena?nullptr:pixels,width,height);
         int exitTick=-1;
@@ -960,8 +1294,12 @@ int android_frontend() {
             continue;
         }
         bool probe=!pgoSweep && !paced && expanded && replayTick==120;
+        const auto* planes=world && pixels==world?android_stage_planes():nullptr;
+        if(!refreshFixed) pixels=stampFps(pixels,width,height,planes);
+        if(screen) screen->setPaced(substeps);
+        const auto finalDraw=Clock::now();
         const auto beforeDraw=timePhases?Clock::now():deadline;
-        if(modern && !modern->draw(pixels,width,height,w,h,menu,lcdMode,probe)) {
+        if(modern && !noPresent && !modern->draw(pixels,width,height,w,h,menu,lcdMode,probe)) {
             fprintf(stderr,"GPU draw failed: %s\\n",SDL_GetError());
             return 5;
         }
@@ -981,11 +1319,13 @@ int android_frontend() {
             fclose(raw);
             if(!wrote) return 6;
         }
-        if(screen && !screen->draw(pixels,width,height,w,h,menu,lcdMode,probe,introFrame)) {
+        const auto lastShow=showTime(refreshSteps);
+        if(screen && !noPresent && !screen->draw(pixels,width,height,w,h,menu,lcdMode,probe,introFrame,substeps?&lastShow:nullptr,planes,refreshEach())) {
             fprintf(stderr,"D3D11 failed, using GDI\n");
             screen.reset();
         }
-        if(!modern && !screen) present(pixels,width,height,w,h,menu);
+        if(!modern && !screen && !noPresent) present(pixels,width,height,w,h,menu);
+        idle+=Clock::now()-finalDraw;
         if(phaseProfile && entered && scene==SonicScene::Gameplay) {
             auto us=[](auto elapsed){return std::chrono::duration<double,std::micro>(elapsed).count();};
             fprintf(stderr,"phase tick=%u guest_us=%.1f compose_us=%.1f draw_us=%.1f\n",
@@ -1064,7 +1404,10 @@ int android_frontend() {
                     fprintf(stderr,"pacing fps=%.3f frames=%u late=%u\n",samples/sec,samples,late);
                 }
             }
-            if(endSweep) break;
+            if(endSweep) {
+                if(getenv("RUSH_EMU_PROFILE")) fprintf(stderr,"emu %s\n",nds_emu_profile_json().c_str());
+                break;
+            }
             if(finished && scene==SonicScene::Results && (!resultsStart || i==resultsStart)) {
                 fprintf(stderr,"results frame=%u\n",i);
                 if(!captureResults) break;
@@ -1095,18 +1438,61 @@ int android_frontend() {
         const int frameNs=variableControllerPace && paceController?
             (i%3==0?28000000:i%3==1?11000000:15000000):16666667;
         deadline+=std::chrono::nanoseconds(frameNs);
-        if(Clock::now()>deadline+std::chrono::milliseconds(50)) deadline=Clock::now();
-        // Arm a relative high-resolution timer against the absolute guest clock.
-        // Avoid the scheduler quantum lost by yielding just before a deadline.
-        auto wake=deadline-std::chrono::microseconds(350);
-        LARGE_INTEGER due{};
-        due.QuadPart=std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now()-wake).count()/100;
-        if(due.QuadPart<0) {
-            if(timer && SetWaitableTimer(timer,&due,0,nullptr,nullptr,FALSE))
-                WaitForSingleObject(timer,INFINITE);
-            else std::this_thread::sleep_until(wake);
+        if(!refreshFixed) {
+            shownFrames+=substeps?refreshSteps:1;
+            const auto now=Clock::now();
+            if(stageActive) {
+                // Judge the work itself. Budget is one 60 Hz tick for all steps.
+                const double work=std::chrono::duration<double,std::milli>(now-guestStart-idle).count();
+                stepWork+=work;
+                ++stepTicks;
+                tickWork=tickWork?tickWork*.95+work*.05:work;
+                overTicks=tickWork>16.2?overTicks+1:0;
+                calmTicks=tickWork*(refreshSteps+1)/refreshSteps<15.2?calmTicks+1:0;
+                if(overTicks>=15 && refreshSteps>1) {
+                    fprintf(stderr,"refresh fallback %d -> %d work=%.2f\n",refreshSteps*60,(refreshSteps-1)*60,tickWork);
+                    --refreshSteps;
+                    tickWork=0;
+                    overTicks=calmTicks=0;
+                } else if(refreshSteps<refreshLimit && calmTicks>=60) {
+                    ++refreshSteps;
+                    tickWork=0;
+                    calmTicks=0;
+                }
+            }
+            idle={};
+            if(refreshLimit!=refreshTarget) {
+                refreshTarget=refreshSteps=refreshLimit;
+                tickWork=0;
+                overTicks=calmTicks=0;
+            }
+            if(now-refreshReport>=std::chrono::seconds(1)) {
+                refresh.follow(window);
+                unsigned onScreen=0, refreshes=0, lateImages=0;
+                if(screen) screen->report(onScreen,refreshes,lateImages);
+                const double elapsed=std::chrono::duration<double>(now-refreshReport).count();
+                const int fps=int(shownFrames/elapsed+.5);
+                shownFps=fps;
+                SetWindowTextW(window,(L"Sonic Rush Rescreened - "+std::to_wstring(fps)+L" fps (F5: "+
+                    std::to_wstring(refreshLimit*60)+L")").c_str());
+                if(stepTicks) fprintf(stderr,"refresh fps=%d target=%d steps=%d work_ms=%.2f tick=%.2f scan=%.2f load=%.2f show=%.2f client=%dx%d shown=%u of=%u late=%u hz=%.3f phase_us=%.0f\n",
+                    fps,refreshLimit*60,refreshSteps,stepWork/stepTicks,phaseMs[0]/stepTicks,phaseMs[1]/stepTicks,phaseMs[2]/stepTicks,phaseMs[3]/stepTicks,w,h,
+                    onScreen,refreshes,lateImages,refreshHz,refreshError/1000);
+                if(refreshEach() && stepTicks && shownFrames==stepTicks*refreshSteps && fps<refreshSteps*57) {
+                    if(++refreshStalls==2) fprintf(stderr,"refresh queue off\n");
+                } else if(refreshStalls<2) refreshStalls=0;
+                refreshReport=now;
+                shownFrames=stepTicks=0;
+                stepWork=0;
+                phaseMs={};
+            }
         }
-        while(Clock::now()<deadline) YieldProcessor();
+        if(Clock::now()>deadline+std::chrono::milliseconds(50)) { deadline=Clock::now(); refreshLocked=false; }
+        if(!refreshFixed) {
+            if(substeps && screen) alignToRefresh();
+            else refreshLocked=false;
+        }
+        waitUntil(deadline);
     }
     if(pacedArena && !intervals.empty()) {
         audio.report("arena");
@@ -1116,7 +1502,6 @@ int android_frontend() {
                 intervals.size()/elapsed,intervals.size(),intervals[intervals.size()*99/100],
                 intervals.back(),size_t(intervals.end()-std::upper_bound(intervals.begin(),intervals.end(),25.0)));
     }
-    if(timer) CloseHandle(timer);
     timeEndPeriod(1);
     modern.reset();
     DestroyWindow(window);
@@ -1150,7 +1535,7 @@ int main(int argc,char** argv) {
     paced=getenv("RUSH_PACED")!=nullptr;
     freopen("desktop.log","w",stderr);
     setvbuf(stderr,nullptr,_IONBF,0);
-    for(auto key:{"NDS_HOSTPROF","NDS_PROFILE_EMU","NDS_PROFILE_EMU_BUS","NDS_PROFILE_DISPATCH"})
+    if(!getenv("RUSH_EMU_PROFILE")) for(auto key:{"NDS_HOSTPROF","NDS_PROFILE_EMU","NDS_PROFILE_EMU_BUS","NDS_PROFILE_DISPATCH"})
         _putenv_s(key,"off");
     _putenv_s("NDS_GPU2D_THREADED","0");
     if(argc==5 && std::string(argv[2])=="--check-assemblies") {
@@ -1182,6 +1567,7 @@ int main(int argc,char** argv) {
         std::string aspect(argv[3]);
         if(aspect=="4:3") { clientWidth=768; clientHeight=576; }
         else if(aspect=="16:9") { clientWidth=1024; clientHeight=576; }
+        else if(aspect=="32:9") { clientWidth=1600; clientHeight=428; }
         else if(aspect!="16:10") return 4;
         auto f=fopen(sweepEnd?"scenario.once":"leaf.inputs","rb");
         if(!f) return 4;

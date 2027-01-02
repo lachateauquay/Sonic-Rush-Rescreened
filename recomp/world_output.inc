@@ -2,9 +2,10 @@ extern "C" void android_cell(unsigned pc,const uint32_t* regs) {
     collect_cell(pc,regs);
 }
 void android_load_framing() { framing.load("camera-centers.txt"); }
-static bool presentedBlack=false;
+static bool presentedBlack=false, stagePlanesReady=false;
 bool android_world_black() { return presentedBlack; }
 const uint32_t* android_world(int request,int& published,int mode,bool& paused,bool ready,int& pauseBrightness,bool largeHud) {
+    stagePlanesReady=false;
     if(!request) readyClock=0;
     else if(ready) readyClock=cell_read<uint32_t>(guest::usaRev0.stageTimer.address);
     framing.mode=mode;
@@ -40,8 +41,10 @@ const uint32_t* android_world(int request,int& published,int mode,bool& paused,b
                      frame.stageClock,frame.worldLeft,frame.worldTop,frame.width,
                      frame.height,dark,frame.fadeBlack);
     }
+    stagePlanesReady=frame.fine && !frame.pauseHud && frame.buildPlanes();
     return frame.pixels;
 }
+const StagePlanes* android_stage_planes() { return stagePlanesReady?&stagePlanes:nullptr; }
 void android_set_reticle(bool enabled) { rush_hud::reticle=enabled; }
 void android_effect_mode(int mode) { effect_mode=mode; }
 void android_set_viewport_art(bool enabled) {
@@ -52,4 +55,23 @@ void android_set_viewport_art(bool enabled) {
 }
 const uint32_t* android_effect_plane(int lcd, bool ref) {
     return (ref ? effect_ref : effect_aux)[g_front][lcd].data();
+}
+// View easing advances once per guest tick. Steps between two ticks start from
+// the same state and are forgotten, like the guest state they present.
+static struct {
+    StageFraming framing;
+    AltitudeCloudFade cloudFade;
+    uint32_t decorationFrame;
+    unsigned pauseScanouts;
+    bool frozenSubmission;
+} presentationBase;
+void android_presentation_save() {
+    presentationBase={framing,altitudeCloudFade,decorationFrame,pauseScanouts,frozenSubmission};
+}
+void android_presentation_restore() {
+    framing=presentationBase.framing;
+    altitudeCloudFade=presentationBase.cloudFade;
+    decorationFrame=presentationBase.decorationFrame;
+    pauseScanouts=presentationBase.pauseScanouts;
+    frozenSubmission=presentationBase.frozenSubmission;
 }

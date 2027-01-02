@@ -167,6 +167,7 @@ static const ViewportArt& viewportArt() {
     return art;
 }
 
+#include "parallax.inc"
 struct WorldFrame {
     int width=0,height=0,main=0;
     int worldLeft=0,worldTop=0;
@@ -374,6 +375,35 @@ struct WorldFrame {
     std::array<TerrainTile,256> terrainTiles;
     uint32_t pixels[WorldViewport::maxWidth*WorldViewport::maxHeight]{};
     uint8_t layers[WorldViewport::maxWidth*WorldViewport::maxHeight]{}; // priority in high bits, BLDCNT target below
+    // Sub-texel placement. `cover` marks texels taken by the 3D plane or the
+    // HUD, and `behind` keeps the stage color they replaced.
+    enum : uint8_t { CoverActor=1, CoverHud=2, CoverPinned=4, CoverSky=8 };
+    uint8_t pinned[2][128]{};   // OAM entries of effects the player carries
+    bool fine=false;
+    int fineCamera[2]{}, fineActor[2]{}, fineLeft=0;
+    float fineSkyTop=0;
+    uint8_t skyLayer=0;
+    const ParallaxZone* fineArt=nullptr;
+    uint32_t fineColors[2][256]{};
+    std::array<int,4> raftWater{};
+    uint32_t behind[WorldViewport::maxWidth*WorldViewport::maxHeight];
+    uint8_t cover[WorldViewport::maxWidth*WorldViewport::maxHeight]{};
+    uint8_t coverRows[WorldViewport::maxHeight]{};
+    uint32_t stagePlane[WorldViewport::maxWidth*WorldViewport::maxHeight];
+    void coverWith(int at,uint8_t kind) {
+        if(!fine) return;
+        coverRows[at/width]=1;
+        if(!cover[at] || (cover[at]&CoverActor && (layers[at]&31)!=1)) {
+            behind[at]=pixels[at];
+            cover[at]=kind|(layers[at]==skyLayer?CoverSky:0);
+        } else cover[at]=(cover[at]&CoverSky)|kind;
+    }
+    void stageOver(int at) { if(fine && cover[at]&CoverPinned) cover[at]=0; }
+    template<class Fn> void fadeBehind(Fn&& fn) {
+        if(!fine) return;
+        for(int i=0;i<width*height;++i) if(cover[i]) behind[i]=fn(behind[i]);
+        for(auto& colors:fineColors) for(auto& c:colors) c=fn(c);
+    }
 
     template<class T> static bool read(uint32_t address,T& value) {
         return address>=0x02000000 && address<=0x02400000-sizeof(T) &&
@@ -426,6 +456,8 @@ struct WorldFrame {
                 pending_cells.clear();
                 if(!unfinishedParts.empty()) pending_cells.swap(unfinishedParts);
                 submittedDecorations.clear();
+                pinnedBefore.swap(pinnedSprites);
+                pinnedSprites.clear();
                 spriteOrigin[0]=spriteOrigin[1]={};
                 playerDrawFocus={};
             }
@@ -572,9 +604,20 @@ struct WorldFrame {
                              spriteOrigin[0].valid ? spriteOrigin[0].x : (pos[0][0]>>8);
         const int nativeTop=projected3D ? pose.origin[1] :
                             spriteOrigin[0].valid ? spriteOrigin[0].y : (pos[0][1]>>8);
+        // Both follow the simulated position. With a display that can place the
+        // stage between texels they keep its fraction too.
+        fine=g_rush_subpixel && projected3D && reveal>=20;
+        const int unit=fine?256:1;
+        const float part=g_rush_scale/256.0f;
+        framing.measure(unit);
         int top=framing.origin(height,extent[1],zone,act,playerX,playerY,
-                                     main,playerY-nativeTop);
+                                     main,playerY-nativeTop,part);
         int left=playerX-width/2;
+        if(fine) {
+            left=drawnFocus[0]-width/2*256;
+            top=std::clamp(drawnFocus[1]-height/2*256-int(std::floor(framing.offset*256+.5f)),
+                           0,std::max(0,extent[1]-height)*256);
+        }
         // The silhouette finishes in the original LCD's coordinate space.
         // Match the displayed origin before handing control to framing.
         if(reveal<20) {
@@ -592,9 +635,14 @@ struct WorldFrame {
                  cell_read<uint32_t>(owner+0x68)==0x02319c34;
         const int cameraX=cartRide && projected3D ? pose.camera[0] : nativeLeft;
         const int cameraY=cartRide && projected3D ? pose.camera[1] : nativeTop;
-        framing.ride(swinging || cartRide,cameraX-(width-256)/2,cameraY-(height-192)/2,left,top);
-        left=std::clamp(left,0,std::max(0,extent[0]-width));
-        top=std::clamp(top,0,std::max(0,extent[1]-height));
+        // The guest camera has a fraction as well, when it is the one in use.
+        const auto fraction=[&](int whole,int axis) {
+            return fine && (pos[0][axis]>>8)==whole?pos[0][axis]&255:0;
+        };
+        framing.ride(swinging || cartRide,(cameraX-(width-256)/2)*unit+fraction(cameraX,0),
+                     (cameraY-(height-192)/2)*unit+fraction(cameraY,1),left,top);
+        left=std::clamp(left,0,std::max(0,extent[0]-width)*unit);
+        top=std::clamp(top,0,std::max(0,extent[1]-height)*unit);
         // USA Player_Action_ReachGoal stores the goal task on the player.
         // Other clear sequences (including bosses) must not trigger this pan.
         const bool cleared=(cell_read<uint32_t>(player+0x32c)&0x200000)!=0;
@@ -602,8 +650,29 @@ struct WorldFrame {
                         cell_read<uint16_t>(entry+2)==0x71;
         const int goalX=ring?cell_read<int32_t>(owner+0x10)>>8:0;
         const int goalY=ring?cell_read<int32_t>(owner+0x14)>>8:0;
-        framing.track(clock,width,height,reveal<20 || cleared || pauseHud || framing.rideWeight,left,top);
-        framing.finish(cleared,ring,goalX,goalY,width,height,left,top);
+        framing.track(clock,width,height,reveal<20 || cleared || pauseHud || framing.rideWeight,left,top,unit,part);
+        framing.finish(cleared,ring,goalX*unit,goalY*unit,width*unit,height*unit,left,top,part);
+        if(fine) {
+            fineLeft=left;
+            fineCamera[0]=left&255; fineCamera[1]=top&255;
+            left>>=8; top>>=8;
+            // The 3D plane is placed by whole texels too. Give back what the
+            // player lost to that, so he neither shakes nor trails the stage.
+            fineActor[0]=(drawnFocus[0]&255)-fineCamera[0];
+            fineActor[1]=(drawnFocus[1]&255)-fineCamera[1];
+            std::memset(cover,0,size_t(width)*height);
+            std::memset(coverRows,0,sizeof(coverRows));
+            std::memset(pinned,0,sizeof(pinned));
+            // Scanout can begin while the next submission is being queued.
+            for(const auto* list:{&pinnedSprites,&pinnedBefore}) for(const auto& s:*list) for(int i=0;i<128 && job.oam[s.engine];++i) {
+                const auto* entry=job.oam[s.engine]+8*i;
+                const unsigned a=view16(entry,0),b=view16(entry,2);
+                // The affine group of an entry is chosen after submission.
+                const unsigned fixed=a&0x100?0xc1ffu:0xffffu;
+                if(a==s.a && (b&fixed)==(s.b&fixed) && view16(entry,4)==s.c) pinned[s.engine][i]=1;
+            }
+            raftWater={};
+        }
         worldLeft=left;
         worldTop=top;
         worldExtent[0]=extent[0];
@@ -688,6 +757,16 @@ struct WorldFrame {
                 skyColumn[x]=uint8_t(std::min(column,511-column));
             }
         }
+        const auto* parallax=skyEnabled?parallax_zone(zone,u,job.palette[0],vram):nullptr;
+        skyLayer=skyEnabled?uint8_t(((u.bgcnt[1]&3)<<5)|2):255;
+        fineArt=fine?parallax:nullptr;
+        if(fineArt) fineSkyTop=(top+fineCamera[1]/256.0f)*(sourceHeight-visible)/std::max(1,extent[1]-height);
+        uint32_t layerColors[2][256];
+        if(parallax) for(int wet=0;wet<2;++wet) {
+            const auto colors=split?reinterpret_cast<const uint8_t*>(sky[wet]):job.palette[0];
+            for(int i=0;i<256;++i) layerColors[wet][i]=lut[view16(colors,2*(i==255?0:i))&32767];
+        }
+        if(fineArt) std::memcpy(fineColors,layerColors,sizeof(fineColors));
         for(int y=0;skyEnabled && y<height;y++) {
             const auto pal=split?reinterpret_cast<const uint8_t*>(sky[y>=waterRow]):job.palette[0];
             const int rowY=skyTop+y*visible/height;
@@ -695,6 +774,9 @@ struct WorldFrame {
                 std::copy_n(pixels+(y-1)*width,width,pixels+y*width);
                 continue;
             }
+            // Dead Line's planet is a single object and keeps its slow pan.
+            if(parallax && (zone!=6 || rowY>=184) &&
+               parallax_row(*parallax,rowY,skyTop,left,layerColors[split && y>=waterRow],pixels+y*width,width)) continue;
             const int sourceY=cloudSky && rowY>=240?rowY+gap+overlap:rowY;
             // Both Dead Line maps contain half a planet above tile row 23.
             // Use the absolute artwork row, independent of LCD scroll. The
@@ -1083,6 +1165,7 @@ struct WorldFrame {
         under.color=world_rgb6(pixels[at]);
         under.target=layer&31;
         Pixel front{color&0x003f3f3fu,1,0,priority,1,true,alpha};
+        if(projected3D) coverWith(at,CoverActor);
         pixels[at]=to_rgb32(compose(unit,front,under));
         if(projected3D) layers[at]=(priority<<5)|1;
         if(!traceOwners.empty()) traceOwners[at]=3;
@@ -1214,6 +1297,7 @@ struct WorldFrame {
         const int start=std::max(0,x),end=std::min(width,x+cell.w);
         const int bottom=p.y+cell.y+cell.h-worldTop;
         if(start>=end || bottom>=height) return;
+        if(fine) raftWater={start,std::max(0,bottom),end,height};
         const auto color=to_rgb32(cell.colors.back()&0x003f3f3fu);
         for(int y=std::max(0,bottom);y<height;++y) {
             for(int at=y*width+start;at<y*width+end;++at) {
@@ -2404,6 +2488,7 @@ struct WorldFrame {
                     under.color=world_rgb6(pixels[at]);
                     under.target=layer&31;
                     const auto color=compose(job.unit[e],line[i],under);
+                    if(s.pinned) coverWith(at,CoverPinned); else stageOver(at);
                     pixels[at]=to_rgb32(cloudOpacity==AltitudeCloudFade::opaque ? color :
                                        blend5(color,under.color,cloudOpacity-1));
                     // A partially transparent cloud still reveals the blend
@@ -2566,6 +2651,56 @@ struct WorldFrame {
 
 #include "world_hud.inc"
 
+    bool buildPlanes();
+
 
 };
 static WorldFrame worlds[2];
+static StagePlanes stagePlanes;
+bool WorldFrame::buildPlanes() {
+    const uint8_t sky=skyLayer;
+    for(int y=0;y<height;++y) {
+        const int row=y*width;
+        const uint8_t* const level=layers+row;
+        const uint32_t* const from=pixels+row;
+        uint32_t* const to=stagePlane+row;
+        for(int x=0;x<width;++x) to[x]=(from[x]&0xffffffu)|uint32_t(level[x]==sky)<<24;
+        static_assert(StagePlanes::Sky==1);
+        if(!coverRows[y]) continue;
+        for(int i=row;i<row+width;++i) {
+            const auto c=cover[i];
+            // Skip what a stage sprite painted over again.
+            if(!c || (!(c&(CoverHud|CoverPinned)) && (layers[i]&31)!=1)) continue;
+            const uint32_t flags=(c&CoverSky?StagePlanes::Sky:0)|(c&CoverHud?StagePlanes::Hud:StagePlanes::Actor);
+            to[i-row]=(behind[i]&0xffffffu)|flags<<24;
+        }
+    }
+    // This water shares the backdrop's blend target but belongs to the stage.
+    for(int y=raftWater[1];y<raftWater[3];++y) for(int x=raftWater[0];x<raftWater[2];++x)
+        stagePlane[y*width+x]&=~(uint32_t(StagePlanes::Sky)<<24);
+    static StagePlanes::Layer list[32];
+    static uint8_t order[512*8];
+    static const ParallaxZone* listed=nullptr;
+    auto& out=stagePlanes;
+    out={stagePlane,width,height,{fineCamera[0]/256.0f,fineCamera[1]/256.0f},
+         {fineActor[0]/256.0f,fineActor[1]/256.0f},fineSkyTop,float(waterRow),list,0,order,fineColors[0]};
+    if(!fineArt || fineArt->layers.size()>std::size(list)) return true;
+    out.layerCount=int(fineArt->layers.size());
+    const bool planet=fineArt==&(*parallaxArt())[6];
+    if(listed!=fineArt) {
+        listed=fineArt;
+        std::memset(order,0,sizeof(order));
+        for(int y=planet?184:0;y<512;++y) for(int n=out.layerCount, used=0;n-->0 && used<8;) {
+            const auto& l=fineArt->layers[n];
+            if(unsigned(y-l.y)>=unsigned(l.rows) || !l.cover[y-l.y]) continue;
+            order[y*8+used++]=uint8_t(n+1);
+            if(l.cover[y-l.y]==2) break;
+        }
+    }
+    for(int n=0;n<out.layerCount;++n) {
+        const auto& l=fineArt->layers[n];
+        list[n]={l.y,l.rows,l.width,l.fade,
+                 float(std::fmod(std::max(0,fineLeft)/256.0*l.speed/65536.0,double(l.width))),l.texels.data()};
+    }
+    return true;
+}

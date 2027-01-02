@@ -28,6 +28,7 @@
         const int pauseBrightness=int(flightWhite)-fadeBlack;
         finishCraneTips();
         if(openingAlpha) {
+            fadeBehind([&](uint32_t c){return to_rgb32(blend5(0x003f3f3f,world_rgb6(c),openingAlpha));});
             // BG0 already carries the white transition. High-priority stage
             // tiles and the reconstructed surface can sit above it even
             // inside the original LCD, unlike the title and player.
@@ -44,11 +45,13 @@
         // Native HUD texels receive master brightness during LCD scanout.
         // Apply the same fade once to the expanded world underneath.
         if(fadeBlack) {
+            fadeBehind([&](uint32_t c){return to_rgb32(darken(world_rgb6(c),fadeBlack,15u));});
             for(int i=0;i<width*height;++i)
                 pixels[i]=to_rgb32(darken(world_rgb6(pixels[i]),fadeBlack,15u));
             fadeBlack=0;
         }
         if(flightWhite && !openingAlpha) {
+            fadeBehind([&](uint32_t c){return to_rgb32(brighten(world_rgb6(c),flightWhite,0u));});
             for(int i=0;i<width*height;++i)
                 pixels[i]=to_rgb32(brighten(world_rgb6(pixels[i]),flightWhite,0u));
             flightWhite=0;
@@ -62,17 +65,20 @@
                 const auto block=viewport.openingHudBlock(kind,x,y);
                 for(int j=0;j<block.rows;++j) for(int i=0;i<block.cols;++i) {
                     const int at=block.at+j*width+i;
+                    coverWith(at,CoverHud);
                     pixels[at]=color;
                     if(!traceOwners.empty()) traceOwners[at]=4;
                 }
             } else if(twice && kind<=8) {
                 const int at=viewport.doubleHudIndex(kind,x,y,roomX,roomY);
                 if(at<0) return;
+                for(int n:{at,at+1,at+width,at+width+1}) coverWith(n,CoverHud);
                 pixels[at]=pixels[at+1]=pixels[at+width]=pixels[at+width+1]=color;
                 if(!traceOwners.empty())
                     traceOwners[at]=traceOwners[at+1]=traceOwners[at+width]=traceOwners[at+width+1]=4;
             } else {
                 const int at=viewport.hudIndex(kind,x,y);
+                coverWith(at,CoverHud);
                 pixels[at]=color;
                 if(!traceOwners.empty()) traceOwners[at]=4;
             }
